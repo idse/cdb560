@@ -9,5 +9,13 @@ dependencies = [
     "scikit-image>=0.26.0",
     "tifffile>=2026.10.15",
 ]
+
 [tool.marimo.runtime]
 watcher_on_save = "autorun"
+
+[tool.marimo.display]
+theme = "light"
+cell_output = "below"
+default_width = "full"
+# relative to this file (the course folder)
+custom_css = ["custom.css"]

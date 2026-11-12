@@ -1,0 +1,33 @@
+/* Course-wide look for marimo notebooks, closer to JupyterLab.
+   Loaded through [tool.marimo.display] in pyproject.toml. */
+
+:root {
+  --marimo-heading-font: 'Helvetica Neue', Arial, sans-serif;
+  --marimo-text-font: 'Helvetica Neue', Arial, sans-serif;
+  --marimo-monospace-font: 'Menlo', 'DejaVu Sans Mono', monospace;
+}
+
+/* Set marimo's own font variables directly too, in case the
+   --marimo-* overrides above are not picked up. */
+.marimo, :root {
+  --heading-font: 'Helvetica Neue', Arial, sans-serif;
+  --text-font: 'Helvetica Neue', Arial, sans-serif;
+  --monospace-font: 'Menlo', 'DejaVu Sans Mono', monospace;
+}
+
+/* Smaller headings in markdown cells (marimo's defaults: 2.25, 1.5, 1.25 em) */
+:is(.markdown, .mo-markdown-renderer) h1 { font-size: 1.8em; }
+:is(.markdown, .mo-markdown-renderer) h2 { font-size: 1.4em; }
+:is(.markdown, .mo-markdown-renderer) h3 { font-size: 1.2em; }
+
+/* Tighter spacing in markdown cells.
+   marimo's defaults: line height 1.75, paragraphs 1rem apart,
+   lists 1.25em apart, headings 1.5rem above and 1rem below.
+   Headings are now 0.5em above and below. */
+.markdown.prose { line-height: 1.5; }
+.markdown .paragraph { margin-block: 0.6em; }
+.markdown :is(ul, ol) { margin-block: 0.6em; }
+:is(.markdown, .mo-markdown-renderer) :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 0.5em 0.5em;
+  line-height: 1.25;
+}
