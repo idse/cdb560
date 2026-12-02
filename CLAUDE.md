@@ -23,7 +23,7 @@ Help them do real analysis *and* understand it.
 - Materials for the course projects go in `projects/` (one folder per project).
   They appear there when the project starts; the data stays outside the repo.
 - Data lives outside the repo; never copy data into it. Each notebook sets
-  `DATA_DIR = Path("...")` once, in its first code cell, and builds all paths from it.
+  `data_folder = "..."` once, in a single cell, and builds all paths from it.
 - Every notebook must run top to bottom without errors as a plain script.
 
 ## Style
