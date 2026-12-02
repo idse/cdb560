@@ -32,7 +32,10 @@ def _():
     # tifffile reads microscopy tif files, unlike other readers it can handle imagej hyperstacks and OME metadata
     import tifffile
 
-    return LinearSegmentedColormap, mo, plt, tifffile
+    # numpy handles grids of numbers (arrays); we use it to build a color image
+    import numpy as np
+
+    return mo, np, plt, tifffile
 
 
 @app.cell(hide_code=True)
@@ -46,7 +49,7 @@ def _(mo):
 
     The cells were fixed at different times after stimulation and stained for two things:
 
-    - **Channel 0**: the nuclei (a DNA stain). This shows where the cells are.
+    - **Channel 0**: the nuclei (DAPI, a DNA stain).
     - **Channel 1**: pERK, the signal we want to measure.
 
     One sample was treated with a **MEK inhibitor (MEKi)**, which blocks the pathway
@@ -61,7 +64,7 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## 1. Load one image
+    ## 1. Load and look at one image
 
     First we tell Python where the data is and which files we want: the nuclear
     image and the pERK image of the sample at **0 min** (before stimulation).
@@ -82,6 +85,7 @@ def _():
     from pathlib import Path
 
     # setup.sh downloads the lecture images here, outside the course repo.
+    # Path.home() is your home folder, so this works on every computer.
     data_folder = str(Path.home() / "cdb560-data" / "pERK")
 
     # folder + "/" + filename gives the full path of each file
@@ -95,8 +99,7 @@ def _(mo):
     mo.md(r"""
     So far we only have the *names* of the files. Now we read them from disk.
 
-    `tifffile.imread(...)` is a **function** from the `tifffile` module: you give it
-    something in the parentheses (here a filename) and it gives something back
+    `tifffile.imread(...)` is a **function** from the `tifffile` module: it takes input parameters in the parentheses (here a filename) and it returns something
     (here the image). It returns the image as an **array**, which is a grid of
     numbers, like a table in a spreadsheet where every cell holds one number.
     We store each array in a variable so we can work with it below.
@@ -115,39 +118,28 @@ def _(nuclear_file, perk_file, tifffile):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    Now we show both channels side by side: the nuclei in grayscale and pERK in red.
-    The color is only a way of displaying the numbers; the data is the same.
+    Now let's look at the pERK image. `plt.imshow(...)` draws an image; the option
+    `cmap="gray"` (short for *colormap*) says to show it in gray levels.
+    The last line, `plt.gca()`, hands the finished plot to marimo so it appears
+    below the cell.
     """)
     return
 
 
 @app.cell
-def _(LinearSegmentedColormap, nuclear_image, perk_image, plt):
-    # a colormap that goes from black (lowest value) to red (highest value)
-    black_to_red = LinearSegmentedColormap.from_list("black_to_red", ["black", "red"])
-
-    fig_side, (ax_nuclear, ax_perk) = plt.subplots(1, 2, figsize=(11, 5.5))
-
-    ax_nuclear.imshow(nuclear_image, cmap="gray")
-    ax_nuclear.set_title("Nuclei (channel 0)")
-    ax_nuclear.set_xlabel("x (pixels)")
-    ax_nuclear.set_ylabel("y (pixels)")
-
-    ax_perk.imshow(perk_image, cmap=black_to_red)
-    ax_perk.set_title("pERK (channel 1)")
-    ax_perk.set_xlabel("x (pixels)")
-    ax_perk.set_ylabel("y (pixels)")
-
-    fig_side.tight_layout()
-    fig_side
+def _(perk_image, plt):
+    plt.imshow(perk_image, cmap="gray")
+    plt.gca()
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Try this:** the pERK image looks dark. Why? Keep the question in mind;
-    we come back to it in section 3.
+    **Exercise 1.1:** modify the code above to show the nuclear image
+
+    **Question:** the pERK image looks dark. Why? Keep the question in mind;
+    we come back to it in section 4.
     """)
     return
 
@@ -158,12 +150,14 @@ def _(mo):
     ## 2. An image is a grid of numbers
 
     To the computer, the picture above is just the array we loaded: a table with one
-    number per pixel. We can ask the array about itself by writing a dot and a property
-    after its name, for example `perk_image.shape`. `print` shows the answer below the cell.
+    number per pixel. We can ask the array about itself by writing a dot after its
+    name, followed by a **property** (a fact about the array, for example
+    `perk_image.shape`) or a **method** (a function that belongs to the array, with
+    parentheses, for example `perk_image.min()`). `print` shows the answer below the cell.
 
-    - **shape**: the size of the table, as (rows, columns)
-    - **dtype**: the kind of number stored (more on this below)
-    - **min / max**: the smallest and largest number in the table
+    - **shape** (property): the size of the table, as (rows, columns)
+    - **dtype** (property): the kind of number stored (more on this below)
+    - **min() / max()** (methods): the smallest and largest number in the table
     """)
     return
 
@@ -200,8 +194,14 @@ def _(perk_image):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    Now a small square of 20 × 20 pixels. In the plot, every square is one pixel.
-    Below it, the top left corner of the same square is printed as numbers.
+    Now a small square of 20 × 20 pixels. To cut a piece out of an array we use a
+    **slice**: `start:stop` selects the rows (or columns) from `start` up to, but
+    **not including**, `stop`. So `perk_image[500:520, 300:320]` is rows 500 to 519 and
+    columns 300 to 319: 20 × 20 pixels. If you leave out the start, it begins at 0
+    (`:6` means the first six, 0 to 5). A colon on its own (`:`) means everything.
+
+    In the plot, every square is one pixel. Below it, the top left corner of the
+    same square is printed as numbers.
     """)
     return
 
@@ -210,13 +210,9 @@ def _(mo):
 def _(perk_image, plt):
     crop = perk_image[500:520, 300:320]
 
-    fig_zoom, ax_zoom = plt.subplots(figsize=(5, 5))
-    ax_zoom.imshow(crop, cmap="gray", interpolation="nearest")
-    ax_zoom.set_title("20 x 20 pixel crop")
-    ax_zoom.set_xlabel("x (pixels)")
-    ax_zoom.set_ylabel("y (pixels)")
-    fig_zoom.tight_layout()
-    fig_zoom
+    # interpolation="nearest" shows every pixel as a sharp square
+    plt.imshow(crop, cmap="gray", interpolation="nearest")
+    plt.gca()
     return (crop,)
 
 
@@ -224,16 +220,25 @@ def _(perk_image, plt):
 def _(crop):
     # the first 6 rows and 6 columns of the crop
     print(crop[:6, :6])
+    print("shape of the crop:", crop.shape)
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Try this:** change `row` and `column` above to look at another pixel, or change
+    **Exercise 2.1:** change `row` and `column` above to look at another pixel, or change
     the numbers in `perk_image[500:520, 300:320]` to zoom in somewhere else.
     Or ask Claude: *"Write code that finds the row and column of the brightest pixel
     in the pERK image."*
+
+    **Exercise 2.2:** change the slice so that the crop has 10 rows and 30 columns.
+    Check the printed shape of the crop above. Then run
+    `print(perk_image[:, 300].shape)` in a new cell. What does this slice select?
+
+    **Note:** an image is just a table of numbers, so what you practiced here (reading
+    a value, slicing out a piece, checking the shape) works the same for any other table:
+    a plate-reader plate, a spreadsheet of measurements, a time series.
     """)
     return
 
@@ -241,7 +246,164 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## 3. Contrast
+    ## 3. Making a better figure
+
+    The quick plots above have no titles or labels. To control a figure, we first
+    create it ourselves with `plt.subplots()`. It gives back two **objects**:
+
+    - `fig_single`, the **figure**: the whole canvas, like a blank sheet of paper.
+    - `ax_single`, the **axes**: the plot area on that sheet, with the x and y axis.
+      (In matplotlib one "axes" object is one plot.)
+
+    Like the array in section 2, an object has properties and methods. The axes
+    has **methods** that draw things and change how the plot looks. We call a method by
+    writing the object's name, a dot, the method name, and the parameters in parentheses:
+
+    - `ax_single.imshow(perk_image, cmap="gray")` draws the image on this axes
+    - `ax_single.set_title("...")` writes a title above the axes
+    - `ax_single.set_xlabel("...")` and `ax_single.set_ylabel("...")` label the axes.
+      Always say what is plotted and in which unit.
+
+    The last line, `fig_single`, shows the figure.
+    """)
+    return
+
+
+@app.cell
+def _(perk_image, plt):
+    fig_single, ax_single = plt.subplots()
+
+    ax_single.imshow(perk_image, cmap="gray")
+    ax_single.set_title("pERK (channel 1)")
+    ax_single.set_xlabel("x (pixels)")
+    ax_single.set_ylabel("y (pixels)")
+
+    fig_single
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Exercise 3.1:** In the cell above, change the title to `"pERK, 0 min"` and run
+    the cell again. Then replace `cmap="gray"` by `cmap="magma"` and run it again.
+
+    Question: which numbers in `perk_image` changed? (Check with
+    `perk_image.max()` in a new cell.) What does the colormap change?
+
+    **Exercise 3.2:** Ask Claude Code to turn off the tick marks and tick labels (numbers on the side of the image). Can you explain how it did that?
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Now both channels side by side, the nuclei in gray and pERK in red.
+
+    - `plt.subplots(1, 2)` makes a figure with 1 row and 2 columns of axes. It returns
+      the figure and a *pair* of axes, which we name `ax_nuclear` and `ax_perk`
+      (the parentheses on the left unpack the pair). Then we call the same methods
+      as above, once for each axes.
+    - `figsize=(11, 5.5)` sets the size of the figure in inches. `tight_layout()` is
+      a method of the *figure*: it spaces the axes so labels do not overlap.
+    """)
+    return
+
+
+@app.cell
+def _(nuclear_image, perk_image, plt):
+    fig_side, (ax_nuclear, ax_perk) = plt.subplots(1, 2, figsize=(11, 5.5))
+
+    ax_nuclear.imshow(nuclear_image, cmap="gray")
+    ax_nuclear.set_title("Nuclei (channel 0)")
+    ax_nuclear.set_xlabel("x (pixels)")
+    ax_nuclear.set_ylabel("y (pixels)")
+
+    ax_perk.imshow(perk_image, cmap="gray")
+    ax_perk.set_title("pERK (channel 1)")
+    ax_perk.set_xlabel("x (pixels)")
+    ax_perk.set_ylabel("y (pixels)")
+
+    fig_side.tight_layout()
+    fig_side
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Exercise 3.3:** Ask Claude to show the nuclei in blue instead of gray. How does that work?
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Overlaying both channels in one picture
+
+    So far each channel had its own panel. To see where pERK is *relative to the
+    nuclei*, we can put both in one picture, in different colors.
+
+    A color image is an array with **three grids** (layers) instead of one: how much
+    **R**ed, **G**reen and **B**lue light each pixel gets. Its shape is
+    `(rows, columns, 3)`. Your screen mixes the three lights: red + green = yellow,
+    red + blue = magenta, all three = white, none = black.
+
+    We start with an all-black color image (`np.zeros`), then fill one layer per
+    channel. In `overlay[:, :, 0]` the colons mean "all rows" and "all columns", and the
+    last number picks the layer: 0 = red, 1 = green, 2 = blue (Python counts from 0).
+    For color images, `imshow` expects values between 0 and 1, so we divide each
+    channel by its largest value. The result will look dark, for the same reason the
+    pERK image looked dark at the start; we fix that in section 4.
+    """)
+    return
+
+
+@app.cell
+def _(np, nuclear_image, perk_image, plt):
+    rows, columns = perk_image.shape
+
+    # an all-black color image: 3 layers of zeros
+    overlay = np.zeros((rows, columns, 3))
+
+    # layer 0 = red, layer 1 = green, layer 2 = blue
+    overlay[:, :, 0] = perk_image / perk_image.max()  # pERK in red
+    overlay[:, :, 2] = nuclear_image / nuclear_image.max()  # nuclei in blue
+
+    fig_overlay, ax_overlay = plt.subplots(figsize=(6.5, 6))
+    ax_overlay.imshow(overlay)
+    ax_overlay.set_title("Overlay: pERK (red) and nuclei (blue)")
+    ax_overlay.set_xlabel("x (pixels)")
+    ax_overlay.set_ylabel("y (pixels)")
+    fig_overlay.tight_layout()
+    fig_overlay
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Exercise 3.4:** in the cell above, put the nuclei in the green layer (index 1)
+    instead of the blue one (index 2), and update the title. Which color is each
+    channel now? Look at where the red pERK signal is compared to the green nuclei.
+
+    **Exercise 3.5:** now also copy the pERK data into the blue layer, so that pERK
+    uses both red and blue (`overlay[:, :, 2] = perk_image / perk_image.max()`).
+    Which color does pERK have now? Why does mixing red and blue give that color?
+
+    **Question:** the colors are only for display. Why might this magenta and green
+    combination be a better choice than red and green for a colleague who is
+    red-green colorblind?
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 4. Contrast
 
     To display an image, the numbers are turned into gray levels. By default the
     smallest value is shown black and the largest white. If a few pixels are very
@@ -269,7 +431,17 @@ def _(perk_image, plt):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The slider sets the **display limits**: pixels at or below the left handle are
+    **Exercise 4.1**: Do you understand all the code in the cell above? What does perk_image.ravel() do? Ask Claude to explain if you don't know.
+
+    **Moving forward make sure you understand the code in each cell and ask Claude to explain if you don't.**
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    The below slider sets the **display limits** for the image after it: pixels at or below the left handle are
     drawn black, pixels at or above the right handle are drawn white.
     Move the handles and watch the image. This changes only how the image is shown,
     not the data.
@@ -312,9 +484,14 @@ def _(contrast_slider, perk_image, plt):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Try this:** find limits that make the cells easy to see. Then move the left
-    handle very far to the right. What disappears? Is the image with the best
-    contrast the "true" image?
+    **Exercise 4.2:** look at the histogram above and guess an upper display limit
+    that would show the cells well. Then set the right handle of the slider to
+    your guess and adjust both handles until the cells are easy to see.
+    Write down your two numbers.
+
+    **Exercise 4.3:** now move the left handle far to the right, to about 2000.
+
+    **Question:** what disappears? Is the image with the best contrast the "true" image?
     """)
     return
 
@@ -322,11 +499,44 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## 4. Browse the time series
+    ## 5. Browse the time series
 
     There is one image for each of 8 samples. Their filenames differ only in the
-    first part (well and position), so we list that part for each sample.
+    first part (well and position), so we keep that part for each sample.
     The end of the filename (`_w0000.tif` or `_w0001.tif`) selects the channel.
+
+    To keep many values together, Python has two common containers (data structures):
+
+    - A **list** is an ordered collection in square brackets, `[0, 5, 10]`. We pick an
+      item by its **position**, counting from 0 as with pixels: `times[0]` is the first.
+    - A **dictionary** is a collection of pairs in curly braces, `{key: value}`. We pick
+      a value by its **key**, the name it is filed under: `well["MEKi"]`. Keys are
+      usually text, so they are written in quotes.
+
+    A list is like a row of numbered boxes; a dictionary is like a phone book, where
+    you look up a name and get a number.
+    """)
+    return
+
+
+@app.cell
+def _():
+    sample_times = [0, 5, 10, 30]  # a list of time points (minutes)
+    print("first item:", sample_times[0])
+    print("third item:", sample_times[2])
+    print("number of items:", len(sample_times))
+
+    well_of_sample = {"MEKi": "A1", "0 min": "A2", "5 min": "A3"}  # a dictionary
+    print("well of the 5 min sample:", well_of_sample["5 min"])
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Now the dictionary for our experiment. The keys are the sample names, the values
+    are the first part of each filename. Notice that a dictionary can go over
+    several lines: one `key: value` pair per line, separated by commas.
     """)
     return
 
@@ -349,9 +559,26 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    **Exercise 5.1:** in a new cell, look up the filename start of the 30 min sample
+    with `file_start["30 min"]` and show it with `print(...)`.
+
+    **Exercise 5.2:** now look up a sample that is not in the dictionary, for example
+    `file_start["15 min"]`. Read the error message. What does it tell you?
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     Choose a sample from the dropdown. Both pERK images are shown with the **same
     display limits**, so brightness can be compared between samples. If each image
     were stretched to its own range, a weak sample would look as bright as a strong one.
+
+    The dropdown (`mo.ui.dropdown`) is a widget from marimo. Its options are the names
+    in our dictionary: `file_start.keys()` gives the keys, and `list(...)` turns them
+    into a list. After you choose, `file_start[condition]` looks up the filename start
+    of that sample, and `+` glues the rest of the name to it.
     """)
     return
 
@@ -395,10 +622,14 @@ def _(condition_dropdown, data_folder, file_start, plt, tifffile):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Try this:** go through the samples in order. When is the pERK signal strongest?
-    Where in the cell do you see it? Then ask Claude to *"change the display limits
-    of the pERK image so the dim samples are easier to see"*, and look at what
-    happens to the bright ones.
+    **Exercise 5.3:** use the dropdown to go through the samples in time order
+    (0 min to 240 min). For each one, note whether you see pERK signal and where in
+    the cell it is (nucleus, cytoplasm, both). Then look at the MEKi sample.
+
+    **Question:** at which time point is the pERK signal strongest?
+
+    **Exercise 5.4:** ask Claude to *"change the display limits of the pERK image so
+    the dim samples are easier to see"*, and look at what happens to the bright ones.
     """)
     return
 
@@ -406,11 +637,24 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## 5. pERK over time
+    ## 6. pERK over time
 
     Now we measure one number per image: the **mean pERK intensity**, the average
     of all pixel values. We load the pERK image of each time point, take its mean,
     and collect the results in a list.
+
+    Doing the same steps for 7 images is a job for a **loop**. In the cell below:
+
+    - `time_points` is a list of the times. `mean_perk = []` is an empty list that
+      we will fill.
+    - `for minutes in time_points:` repeats the **indented** lines below it once
+      for each item of the list. In the first round `minutes` is 0, then 5, and so on.
+      The indentation (4 spaces) tells Python which lines belong to the loop.
+    - `mean_perk.append(...)` is a method of a list: it adds a value at the end.
+    - `f"{minutes} min"` is an **f-string**: text that starts with `f`, where
+      `{...}` is replaced by the value inside. For `minutes = 30` it gives `"30 min"`,
+      exactly a key of our dictionary `file_start`. In `{minutes:>4}` the `:>4` pads
+      the number to width 4, and in `{image.mean():.0f}` the `:.0f` shows no decimals.
     """)
     return
 
@@ -426,6 +670,16 @@ def _(data_folder, file_start, tifffile):
         mean_perk.append(image.mean())
         print(f"{minutes:>4} min: mean pERK = {image.mean():.0f}")
     return mean_perk, time_points
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Exercise 6.1:** change `:.0f` to `:.2f` in the cell above and run it. What
+    changes? Then remove `240` from `time_points` and run it again: how many lines are
+    printed now, and what happens to the plot below?
+    """)
+    return
 
 
 @app.cell(hide_code=True)
@@ -448,6 +702,7 @@ def _(data_folder, file_start, tifffile):
 @app.cell
 def _(mean_perk, mean_perk_meki, plt, time_points):
     fig_time, ax_time = plt.subplots(figsize=(8, 5))
+    # "o-" means: a round marker ("o") at each point, joined by a line ("-")
     ax_time.plot(time_points, mean_perk, "o-", color="tab:red", markersize=8,
                  label="stimulated")
     ax_time.axhline(mean_perk_meki, color="gray", linestyle="--", label="MEKi")
@@ -463,9 +718,14 @@ def _(mean_perk, mean_perk_meki, plt, time_points):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Try this:** describe the curve in words. How fast does it rise, when is the
-    peak, does it return to baseline? Then ask Claude to *"plot the time axis on a log
-    scale"* or *"rescale the curve so that MEKi is 0 and the peak is 1"*.
+    **Exercise 6.2:** describe the curve in words. How fast does it rise, when is the
+    peak, does it return to baseline?
+
+    **Exercise 6.3:** in a new cell, compute how many times higher the peak is than the
+    MEKi sample: `max(mean_perk) / mean_perk_meki`. Is that a big effect?
+
+    **Exercise 6.4:** ask Claude to *"plot the time axis on a log scale"* or
+    *"rescale the curve so that MEKi is 0 and the peak is 1"*.
     """)
     return
 
@@ -473,7 +733,7 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## 6. Discussion: is this a fair measurement?
+    ## 7. Discussion: is this a fair measurement?
 
     We averaged every pixel in the image. That was quick, but think about what the
     number contains.
@@ -493,8 +753,13 @@ def _(mo):
        differences between time points?
 
     All of these point to the same solution: find each cell (or nucleus) in the image
-    and measure per cell. That is **segmentation**, the topic of next week.
+    and measure per cell. That is **segmentation**, the topic of the next lecture.
     """)
+    return
+
+
+@app.cell
+def _():
     return
 
 
