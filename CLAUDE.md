@@ -20,6 +20,8 @@ Help them do real analysis *and* understand it.
 - Plain `.py` files with `# %%` cell markers, run in VS Code's Interactive Window.
   Markdown cells use `# %% [markdown]` with the text as `#` comment lines.
 - Each lecture has its own folder in `lectures/`.
+- Materials for the course projects go in `projects/` (one folder per project).
+  They appear there when the project starts; the data stays outside the repo.
 - Data lives outside the repo; never copy data into it. Each notebook sets
   `DATA_DIR = Path("...")` once, in its first code cell, and builds all paths from it.
 - Every notebook must run top to bottom without errors as a plain script.
