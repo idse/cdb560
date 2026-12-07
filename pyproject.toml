@@ -3,6 +3,7 @@ name = "cdb560"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "cellpose>=4.2.1.1",
     "marimo>=0.25.2",
     "matplotlib>=3.11.2",
     "nd2>=0.12.0",
