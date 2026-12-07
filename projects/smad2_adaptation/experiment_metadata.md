@@ -62,7 +62,7 @@ with the decimal point left out (`ACT001` = 0.01, `ACT03` = 0.3, `ACT1` = 1).
 | Frame interval | 12 min (720 s); the 81 frames span 16 h |
 | Z step | 4 um (4 planes, so a 12 um range) |
 | Pixel size | 0.654 um (field of view about 353 x 451 um) |
-| Treatment | Activin was added at "frame 4", which is taken as time zero. It is not yet known whether the frames are numbered from 0 (Python style, first image = frame 0) or from 1 (MATLAB style, first image = frame 1). If from 0, 4 images were taken before treatment (frames 0-3) and treatment was at 48 min. If from 1, 3 images were taken before treatment and treatment was at 36 min. |
+| Treatment | Activin was added at frame 4, which is taken as time zero. Frames are numbered from 0 (first image = frame 0), as in Python, so 4 images were taken before treatment (frames 0-3, at 0-36 min) and treatment was at 48 min. |
 | Microscope | Nikon Ti2 with a spinning disk (CSU) confocal, Andor DU-888 camera, 1x1 binning |
 | Objective | numerical aperture 0.75; the pixel size is consistent with a 20x objective |
 | Exposure | 100 ms for the 561 channel (H2B), 300 ms for the 514 channel (SMAD2) |
@@ -70,8 +70,3 @@ with the decimal point left out (`ACT001` = 0.01, `ACT03` = 0.3, `ACT1` = 1).
 Dimensions, pixel size, z step, channel names and frame interval were read from the
 `.nd2` metadata of a sample of the files (1, 2, 3, 12, 24, 36 and 48) and were identical
 in all of them; the other files were not opened.
-
-## To fill in (not in the files)
-- Whether the frames are numbered from 0 or from 1, i.e. exactly when Activin was added
-  (see "Treatment" above): 3 frames untreated and then treated, or 4 frames untreated
-  and then treated.
