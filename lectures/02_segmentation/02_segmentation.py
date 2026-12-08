@@ -184,10 +184,9 @@ def _(mo):
     ## 3. Run Cellpose on the nuclear image
 
     Segmenting the image takes one line: `cellpose_model.eval(image)`. It gives back three
-    things. The first one, the **masks**, is the label image: this is the result we want.
-    The other two (`flows` and `styles`) are intermediate results of the network that we do
-    not need here, so we give them names starting with `_`, which tells Python (and us) that
-    we will not use them.
+    things. The first one, the **masks**, is the label image: this is the result we want. The
+    other two are intermediate results of the network that we do not need here. `[0]` picks
+    the first of the three: we count from 0, like the position of an item in a list.
     """)
     return
 
@@ -201,7 +200,7 @@ def _(cellpose_model, nuclear_image):
     # shown as normal again
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Sparse invariant checks")
-        nuclear_masks, _flows, _styles = cellpose_model.eval(nuclear_image)
+        nuclear_masks = cellpose_model.eval(nuclear_image)[0]
 
     print("label image shape:", nuclear_masks.shape)
     print("data type:", nuclear_masks.dtype)
@@ -283,7 +282,8 @@ def _(find_boundaries, np, nuclear_image, nuclear_masks, plt):
     # a gray version of the crop, as red-green-blue image, with the outline pixels painted red
     crop_gray = np.clip(crop_image / np.percentile(nuclear_image, 99.8), 0, 1)
     crop_outlined = np.dstack([crop_gray, crop_gray, crop_gray])
-    crop_outlined[find_boundaries(crop_masks, mode="inner")] = [1, 0, 0]
+    crop_edges = find_boundaries(crop_masks, mode="inner")
+    crop_outlined[crop_edges] = [1, 0, 0]
 
     # extent labels the axes with the pixel coordinates of the full image
     crop_extent = (first_column, last_column, last_row, first_row)
@@ -339,11 +339,15 @@ def _(clear_border, np, nuclear_masks, remove_small_objects):
     masks_clean = clear_border(masks_no_small)
 
     # Removing objects leaves gaps in the numbering, so the largest label is no longer the
-    # number of nuclei. Instead we count the different label numbers (`np.unique` lists
-    # every number in an array once) and subtract 1 for the background (0).
-    print("nuclei found by Cellpose:      ", len(np.unique(nuclear_masks)) - 1)
-    print("after removing small objects:  ", len(np.unique(masks_no_small)) - 1)
-    print("after removing border objects: ", len(np.unique(masks_clean)) - 1)
+    # number of nuclei. Instead we list the different label numbers (`np.unique` lists
+    # every number in an array once) and count them, minus 1 for the background (0).
+    labels_found = np.unique(nuclear_masks)
+    labels_no_small = np.unique(masks_no_small)
+    labels_clean = np.unique(masks_clean)
+
+    print("nuclei found by Cellpose:      ", len(labels_found) - 1)
+    print("after removing small objects:  ", len(labels_no_small) - 1)
+    print("after removing border objects: ", len(labels_clean) - 1)
     return (masks_clean,)
 
 
@@ -364,10 +368,14 @@ def _(mo):
 
 @app.cell
 def _(masks_clean, np, nuclear_masks, plt):
-    cleanup_overlay = np.stack(
-        [nuclear_masks > 0, masks_clean > 0, np.zeros(nuclear_masks.shape, dtype=bool)],
-        axis=2,
-    ).astype(float)
+    # one mask for each color layer
+    found_mask = nuclear_masks > 0  # red: everything Cellpose found
+    kept_mask = masks_clean > 0  # green: what we kept
+    empty_mask = np.zeros(nuclear_masks.shape, dtype=bool)  # blue: nothing
+
+    # put the three layers on top of each other, and turn True and False into 1.0 and 0.0
+    cleanup_layers = np.stack([found_mask, kept_mask, empty_mask], axis=2)
+    cleanup_overlay = cleanup_layers.astype(float)
 
     fig_cleanup, ax_cleanup = plt.subplots(figsize=(6, 6))
     ax_cleanup.imshow(cleanup_overlay)
@@ -578,7 +586,8 @@ def _(
     nuclei_no_small = remove_small_objects(nuclei_found, max_size=299)
     outline_nuclei = clear_border(nuclei_no_small)
 
-    print("nuclei after cleanup:", len(np.unique(outline_nuclei)) - 1)
+    outline_labels = np.unique(outline_nuclei)
+    print("nuclei after cleanup:", len(outline_labels) - 1)
     return (outline_nuclei,)
 
 
@@ -615,9 +624,13 @@ def _(mo):
 def _(cell_masks_both, cell_masks_perk, np, outline_nuclei, regionprops):
     outline_regions = regionprops(outline_nuclei)
 
-    # the nuclear positions as whole pixel numbers (row, column)
-    nucleus_rows = np.round([region.centroid[0] for region in outline_regions]).astype(int)
-    nucleus_columns = np.round([region.centroid[1] for region in outline_regions]).astype(int)
+    # the centroid of every nucleus: the row (y) and the column (x)
+    outline_y = [region.centroid[0] for region in outline_regions]
+    outline_x = [region.centroid[1] for region in outline_regions]
+
+    # positions in an array must be whole numbers
+    nucleus_rows = np.round(outline_y).astype(int)
+    nucleus_columns = np.round(outline_x).astype(int)
 
     # the cell label at the position of each nucleus (0 = no cell there)
     cell_at_nucleus_perk = cell_masks_perk[nucleus_rows, nucleus_columns]
@@ -657,13 +670,17 @@ def _(
 
     # the pERK image as a red-green-blue image, with the cell outline pixels painted red
     # and the nuclear outline pixels painted cyan (mode="thick" makes the lines wider)
+    cell_edges_perk = find_boundaries(cell_masks_perk, mode="thick")
+    cell_edges_both = find_boundaries(cell_masks_both, mode="thick")
+    nuclear_edges = find_boundaries(outline_nuclei, mode="thick")
+
     outlines_perk = np.dstack([perk_gray, perk_gray, perk_gray])
-    outlines_perk[find_boundaries(cell_masks_perk, mode="thick")] = [1, 0, 0]
-    outlines_perk[find_boundaries(outline_nuclei, mode="thick")] = [0, 1, 1]
+    outlines_perk[cell_edges_perk] = [1, 0, 0]
+    outlines_perk[nuclear_edges] = [0, 1, 1]
 
     outlines_both = np.dstack([perk_gray, perk_gray, perk_gray])
-    outlines_both[find_boundaries(cell_masks_both, mode="thick")] = [1, 0, 0]
-    outlines_both[find_boundaries(outline_nuclei, mode="thick")] = [0, 1, 1]
+    outlines_both[cell_edges_both] = [1, 0, 0]
+    outlines_both[nuclear_edges] = [0, 1, 1]
 
     fig_cells, axes_cells = plt.subplots(1, 3, figsize=(18, 6))
     axes_cells[0].imshow(perk_gray, cmap="gray")
@@ -723,9 +740,13 @@ def _(dilation, disk, label, masks_clean, np):
     # grow the mask, then keep only the pixels that are not in the original mask
     first_ring_mask = dilation(nuclear_mask, ring_footprint) ^ nuclear_mask
 
-    print("number of nuclei:               ", len(np.unique(masks_clean)) - 1)
-    print("number of objects in ring mask: ", label(first_ring_mask).max())
-    return first_ring_mask, ring_footprint
+    # the number of nuclei, and the number of separate objects in the ring mask
+    nucleus_labels = np.unique(masks_clean)
+    first_ring_objects = label(first_ring_mask)
+
+    print("number of nuclei:               ", len(nucleus_labels) - 1)
+    print("number of objects in ring mask: ", first_ring_objects.max())
+    return first_ring_objects, nucleus_labels, ring_footprint
 
 
 @app.cell(hide_code=True)
@@ -746,15 +767,17 @@ def _(mo):
 
 
 @app.cell
-def _(dilation, masks_clean, np, ring_footprint):
+def _(dilation, masks_clean, np, nucleus_labels, ring_footprint):
     # grow every nucleus with its own number
     grown_labels = dilation(masks_clean, ring_footprint)
 
     # set the nuclei themselves to 0: what is left are the rings
     cytoplasm_rings = np.where(masks_clean > 0, 0, grown_labels)
 
-    print("number of nuclei: ", len(np.unique(masks_clean)) - 1)
-    print("number of rings:  ", len(np.unique(cytoplasm_rings)) - 1)
+    ring_labels = np.unique(cytoplasm_rings)
+
+    print("number of nuclei: ", len(nucleus_labels) - 1)
+    print("number of rings:  ", len(ring_labels) - 1)
     return (cytoplasm_rings,)
 
 
@@ -769,11 +792,15 @@ def _(mo):
 
 
 @app.cell
-def _(cytoplasm_rings, first_ring_mask, label, label2rgb, plt):
+def _(cytoplasm_rings, first_ring_objects, label2rgb, plt):
+    # give every object its own color
+    first_ring_colors = label2rgb(first_ring_objects, bg_label=0)
+    ring_colors = label2rgb(cytoplasm_rings, bg_label=0)
+
     fig_rings, axes_rings = plt.subplots(1, 2, figsize=(14, 6))
-    axes_rings[0].imshow(label2rgb(label(first_ring_mask), bg_label=0))
+    axes_rings[0].imshow(first_ring_colors)
     axes_rings[0].set_title("First attempt: the objects in the ring mask")
-    axes_rings[1].imshow(label2rgb(cytoplasm_rings, bg_label=0))
+    axes_rings[1].imshow(ring_colors)
     axes_rings[1].set_title("Solution: one ring for every nucleus")
     for ax_ring in axes_rings:
         ax_ring.set_xlabel("x (pixels)")
@@ -807,14 +834,12 @@ def _(mo):
     **Saving the label images.** Segmenting takes a while, and we do not want to do it again
     every time we need the result, for example in the next lecture. So we save the label
     images of every sample to files. `tifffile.imwrite(file, array)` writes an array to a TIF
-    file: it is the opposite of `tifffile.imread`. A label image holds whole numbers, so we
-    save it as `uint16` (whole numbers from 0 to 65535, see lecture 1) after converting it with
-    `.astype("uint16")`. The files can also be opened in Fiji or ImageJ. They go in a new
-    folder next to the images: `segmentation_folder.mkdir(exist_ok=True)` creates the folder,
-    and `exist_ok=True` means that nothing happens if the folder exists already. The file
-    names are the file prefix followed by `_nuclei.tif` or `_rings.tif`. At the end we load
-    one of the files again with `tifffile.imread` to check that we get the same label image
-    back (`np.array_equal(a, b)` tells whether two arrays are exactly the same).
+    file: it is the opposite of `tifffile.imread`. A label image holds whole numbers
+    (`uint16`, see lecture 1), and the file keeps them as they are. The files can also be
+    opened in Fiji or ImageJ. They go in a new folder next to the images:
+    `segmentation_folder.mkdir(exist_ok=True)` creates the folder, and `exist_ok=True` means
+    that nothing happens if the folder exists already. The file names are the file prefix
+    followed by `_nuclei.tif` or `_rings.tif`.
     """)
     return
 
@@ -850,32 +875,31 @@ def _(
         sample_nuclei = clear_border(sample_nuclei)
 
         # the rings around the nuclei (section 9)
-        sample_rings = np.where(sample_nuclei > 0, 0, dilation(sample_nuclei, ring_footprint))
+        sample_grown = dilation(sample_nuclei, ring_footprint)
+        sample_rings = np.where(sample_nuclei > 0, 0, sample_grown)
 
         # save the two label images, so that we do not have to segment again
-        tifffile.imwrite(
-            segmentation_folder / f"{sample_prefix}_nuclei.tif", sample_nuclei.astype("uint16")
-        )
-        tifffile.imwrite(
-            segmentation_folder / f"{sample_prefix}_rings.tif", sample_rings.astype("uint16")
-        )
+        nuclei_path = segmentation_folder / f"{sample_prefix}_nuclei.tif"
+        rings_path = segmentation_folder / f"{sample_prefix}_rings.tif"
+        tifffile.imwrite(nuclei_path, sample_nuclei)
+        tifffile.imwrite(rings_path, sample_rings)
 
         # the mean pERK in every nucleus and in every ring (section 7)
         sample_nucleus_regions = regionprops(sample_nuclei, intensity_image=sample_perk_image)
         sample_ring_regions = regionprops(sample_rings, intensity_image=sample_perk_image)
 
+        sample_nuclear_perk = np.array([region.intensity_mean for region in sample_nucleus_regions])
+        sample_ring_perk = np.array([region.intensity_mean for region in sample_ring_regions])
+
         results[sample_name] = {
             "nuclei": sample_nuclei,
             "rings": sample_rings,
-            "nuclear_perk": np.array([region.intensity_mean for region in sample_nucleus_regions]),
-            "ring_perk": np.array([region.intensity_mean for region in sample_ring_regions]),
+            "nuclear_perk": sample_nuclear_perk,
+            "ring_perk": sample_ring_perk,
         }
         print(f"{sample_name:>8}: {len(sample_nucleus_regions)} nuclei, {len(sample_ring_regions)} rings")
 
-    # check: load the last saved file again and compare it with the label image in memory
-    reloaded_nuclei = tifffile.imread(segmentation_folder / f"{sample_prefix}_nuclei.tif")
-    print("saved in:", segmentation_folder)
-    print("reloaded label image is identical:", np.array_equal(reloaded_nuclei, sample_nuclei))
+    print("label images saved in:", segmentation_folder)
     return (results,)
 
 
