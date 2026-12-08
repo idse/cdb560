@@ -33,8 +33,10 @@ def _():
 
     # scikit-image: label2rgb gives every labeled object its own color,
     # find_boundaries finds the outline pixels of labeled objects,
-    # remove_small_objects and clear_border clean up a label image (see section 6)
+    # remove_small_objects and clear_border clean up a label image (see section 6),
+    # regionprops measures the objects in a label image (see section 7)
     from skimage.color import label2rgb
+    from skimage.measure import regionprops
     from skimage.morphology import remove_small_objects
     from skimage.segmentation import clear_border, find_boundaries
 
@@ -47,6 +49,7 @@ def _():
         models,
         np,
         plt,
+        regionprops,
         remove_small_objects,
         tifffile,
     )
@@ -74,7 +77,7 @@ def _(Path, tifffile):
 
     nuclear_file = data_folder / "A2_200819_ppERK_timeseries_E6T_MIP_p0006_w0000.tif"
     nuclear_image = tifffile.imread(nuclear_file)
-    return (nuclear_image,)
+    return data_folder, nuclear_image
 
 
 @app.cell
@@ -340,6 +343,151 @@ def _(masks_clean, np, nuclear_masks, plt):
     ax_cleanup.set_ylabel("y (pixels)")
     fig_cleanup.tight_layout()
     fig_cleanup
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 7. Measure the nuclei
+
+    Now that every nucleus has its own label, we can measure each nucleus separately.
+    `regionprops` (from `skimage.measure`) measures many properties of every labeled
+    object, for example:
+
+    - `area`: the number of pixels of the object
+    - `centroid`: the center of the object, as (row, column)
+    - `perimeter`: the length of the outline
+    - `eccentricity`: how elongated the object is, 0 for a circle and closer to 1 for a
+      more stretched shape
+    - `solidity`: how compact the shape is, 1 for a smooth blob and lower for a ragged shape
+    - `intensity_mean` and `intensity_max`: the mean and maximum brightness inside the
+      object, measured on an intensity image that we give to `regionprops`
+
+    `regionprops(masks_clean)` gives a list with one item for every nucleus. Each item
+    has the properties above as attributes: `region.area`, `region.centroid`, and so on.
+    """)
+    return
+
+
+@app.cell
+def _(masks_clean, regionprops):
+    nucleus_regions = regionprops(masks_clean)
+
+    print("number of nuclei measured:", len(nucleus_regions))
+    print("area of the first nucleus:", nucleus_regions[0].area, "pixels")
+    return (nucleus_regions,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### How big are the nuclei?
+
+    For a histogram we need the areas of all nuclei in one list.
+    `[region.area for region in nucleus_regions]` is a short way to write a loop that builds
+    a list: for every `region` in `nucleus_regions`, take its `area` and add it to the list.
+    """)
+    return
+
+
+@app.cell
+def _(nucleus_regions, plt):
+    nuclear_areas = [region.area for region in nucleus_regions]
+
+    fig_areas, ax_areas = plt.subplots(figsize=(8, 6))
+    ax_areas.hist(nuclear_areas, bins=30, color="gray")
+    ax_areas.set_xlabel("nuclear area (pixels)")
+    ax_areas.set_ylabel("number of nuclei")
+    ax_areas.set_title("Areas of the nuclei")
+    fig_areas.tight_layout()
+    fig_areas
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Exercise 7.1:** `regionprops` measures many more properties than the area. Look at the
+    [documentation of regionprops](https://scikit-image.org/docs/stable/api/skimage.measure.html#skimage.measure.regionprops)
+    and choose a different property of the nuclei, for example `eccentricity`, `solidity`
+    or `perimeter`. Make a histogram of it, like the one above. What does the histogram tell
+    you about the nuclei?
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### Where are the nuclei?
+
+    Every region also knows its position. `region.centroid` is the center of the nucleus as
+    (row, column), which is (y, x). We collect all y values and all x values in two lists, and
+    draw a dot at each position on top of the image with `ax.scatter(x, y)`. Note that
+    `scatter` wants x first and then y, while the centroid gives the row (y) first.
+    `s=5` sets the size of the dots.
+    """)
+    return
+
+
+@app.cell
+def _(np, nuclear_image, nucleus_regions, plt):
+    nucleus_y = [region.centroid[0] for region in nucleus_regions]
+    nucleus_x = [region.centroid[1] for region in nucleus_regions]
+
+    fig_positions, ax_positions = plt.subplots(figsize=(6, 6))
+    ax_positions.imshow(nuclear_image, cmap="gray", vmax=np.percentile(nuclear_image, 99.8))
+    ax_positions.scatter(nucleus_x, nucleus_y, s=5, color="red")
+    ax_positions.set_title("Position of every nucleus")
+    ax_positions.set_xlabel("x (pixels)")
+    ax_positions.set_ylabel("y (pixels)")
+    fig_positions.tight_layout()
+    fig_positions
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### How much pERK is in each nucleus?
+
+    `regionprops` can also measure a *different* image under the nuclear masks. We load the
+    pERK image of the same sample (channel 1, `w0001`) and give it to `regionprops` with
+    `intensity_image=perk_image`. The nuclear labels fit on the pERK image because both
+    channels were taken at the same position. Then `region.intensity_mean` is the mean pERK
+    brightness inside each nucleus.
+    """)
+    return
+
+
+@app.cell
+def _(data_folder, masks_clean, regionprops, tifffile):
+    perk_file = data_folder / "A2_200819_ppERK_timeseries_E6T_MIP_p0006_w0001.tif"
+    perk_image = tifffile.imread(perk_file)
+
+    perk_regions = regionprops(masks_clean, intensity_image=perk_image)
+    nuclear_perk = [region.intensity_mean for region in perk_regions]
+    return (nuclear_perk,)
+
+
+@app.cell
+def _(nuclear_perk, plt):
+    fig_perk_hist, ax_perk_hist = plt.subplots(figsize=(8, 6))
+    ax_perk_hist.hist(nuclear_perk, bins=30, color="gray")
+    ax_perk_hist.set_xlabel("mean pERK intensity in the nucleus (camera counts)")
+    ax_perk_hist.set_ylabel("number of nuclei")
+    ax_perk_hist.set_title("Nuclear pERK, 0 min")
+    fig_perk_hist.tight_layout()
+    fig_perk_hist
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Question:** have we captured all relevant information here? If not, why not?
+    """)
     return
 
 
