@@ -20,5 +20,7 @@ watcher_on_save = "autorun"
 theme = "light"
 cell_output = "below"
 default_width = "full"
+# show tables (pandas DataFrames) as plain text instead of marimo's interactive table
+dataframes = "plain"
 # relative to this file (the course folder)
 custom_css = ["custom.css"]
