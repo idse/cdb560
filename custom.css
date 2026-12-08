@@ -31,3 +31,8 @@
   margin-block: 0.5em 0.5em;
   line-height: 1.25;
 }
+
+/* marimo scrolls any cell output taller than 610px. A figure of height 6 inches is
+   about 590px, and the output box adds margin and padding around it, so it was cut
+   off. 680px leaves room for the whole figure. */
+.marimo-cell.interactive .output-area { max-height: 680px !important; }
