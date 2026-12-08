@@ -86,6 +86,7 @@ def _():
 
     # setup.sh downloads the lecture images here, outside the course repo.
     # Path.home() is your home folder, so this works on every computer.
+    # str(...) turns the path into text, so that we can glue file names to it with +.
     data_folder = str(Path.home() / "cdb560-data" / "pERK")
 
     # folder + "/" + filename gives the full path of each file
@@ -154,6 +155,12 @@ def _(mo):
     name, followed by a **property** (a fact about the array, for example
     `perk_image.shape`) or a **method** (a function that belongs to the array, with
     parentheses, for example `perk_image.min()`). `print` shows the answer below the cell.
+
+    The array is a **numpy** array: numpy is the Python library for grids of numbers, which we
+    imported at the top as `np`. Functions from numpy, such as `np.zeros` or `np.percentile`,
+    work directly on arrays. And a calculation with an array is done for every number in it
+    at once: `perk_image / 2` halves every pixel. (Section 3 uses this to scale an image to
+    values between 0 and 1.)
 
     - **shape** (property): the size of the table, as (rows, columns)
     - **dtype** (property): the kind of number stored (more on this below)
@@ -418,7 +425,9 @@ def _(mo):
 @app.cell
 def _(perk_image, plt):
     fig_hist, ax_hist = plt.subplots(figsize=(8, 6))
+    # hist counts how many pixels fall in each of 200 intensity ranges (bins), one bar each
     ax_hist.hist(perk_image.ravel(), bins=200, color="gray")
+    # a logarithmic y-axis, because there are far more dim pixels than bright ones
     ax_hist.set_yscale("log")
     ax_hist.set_xlabel("pixel intensity (camera counts)")
     ax_hist.set_ylabel("number of pixels")
@@ -451,6 +460,7 @@ def _(mo):
 
 @app.cell
 def _(mo, perk_image):
+    # int(...) turns a number into a whole number: the slider works with whole numbers
     contrast_slider = mo.ui.range_slider(
         start=0,
         stop=int(perk_image.max()),
@@ -511,6 +521,11 @@ def _(mo):
     white points, the darkest 2% of the pixels are drawn black and the brightest 2% white,
     and all gray levels are used for the 96% in between. A few extremely bright pixels no
     longer decide how the whole image looks.
+
+    The next cell prints the numbers with an **f-string**: text that starts with `f`, where
+    everything between `{...}` is replaced by the value of the variable or calculation inside.
+    In `{percentile_low:.0f}` the `:.0f` after the colon means: show the number without
+    decimals (`:.2f` would show two).
     """)
     return
 
@@ -540,6 +555,7 @@ def _(percentile_high, percentile_low, perk_image, plt):
     axes_percentile[1].set_title("display limits from the 2nd and 98th percentile")
     fig_percentile.colorbar(view_percentile, ax=axes_percentile[1], label="intensity (camera counts)", shrink=0.8)
 
+    # a for loop repeats the indented lines for every item of a list: here it labels both axes
     for ax_percentile in axes_percentile:
         ax_percentile.set_xlabel("x (pixels)")
         ax_percentile.set_ylabel("y (pixels)")
@@ -579,7 +595,8 @@ def _(mo):
     To keep many values together, Python has two common containers (data structures):
 
     - A **list** is an ordered collection in square brackets, `[0, 5, 10]`. We pick an
-      item by its **position**, counting from 0 as with pixels: `times[0]` is the first.
+      item by its **position**, counting from 0 as with pixels: `times[0]` is the first. `len(times)` gives the number
+      of items, and `times.append(30)` adds an item at the end.
     - A **dictionary** is a collection of pairs in curly braces, `{key: value}`. We pick
       a value by its **key**, the name it is filed under: `well["MEKi"]`. Keys are
       usually text, so they are written in quotes.
@@ -654,7 +671,9 @@ def _(mo):
     file_prefix.values():` repeats the indented lines below it once for each sample
     (`file_prefix.values()` gives the values of the dictionary, the first parts of the
     filenames). In every round we load the two images and store their percentiles in
-    lists. Section 6 uses loops again and explains them further. `min(...)` and `max(...)`
+    lists. The lists start empty (`a, b = [], []` makes two empty lists in one line) and
+    `append` adds a value at the end of a list. Section 6 uses loops again and explains them
+    further. `min(...)` and `max(...)`
     give the smallest and the largest number in a list.
     """)
     return
@@ -782,10 +801,10 @@ def _(mo):
       for each item of the list. In the first round `minutes` is 0, then 5, and so on.
       The indentation (4 spaces) tells Python which lines belong to the loop.
     - `mean_perk.append(...)` is a method of a list: it adds a value at the end.
-    - `f"{minutes} min"` is an **f-string**: text that starts with `f`, where
-      `{...}` is replaced by the value inside. For `minutes = 30` it gives `"30 min"`,
-      exactly a key of our dictionary `file_prefix`. In `{minutes:>4}` the `:>4` pads
-      the number to width 4, and in `{image.mean():.0f}` the `:.0f` shows no decimals.
+    - `f"{minutes} min"` is an **f-string** again (first used in section 4). For
+      `minutes = 30` it gives `"30 min"`, exactly a key of our dictionary `file_prefix`. In
+      `{minutes:>4}` the `:>4` pads the number to width 4, and `{image.mean():.0f}` shows no
+      decimals.
     """)
     return
 
@@ -836,10 +855,12 @@ def _(mean_perk, mean_perk_meki, plt, time_points):
     # "o-" means: a round marker ("o") at each point, joined by a line ("-")
     ax_time.plot(time_points, mean_perk, "o-", color="tab:red", markersize=8,
                  label="stimulated")
+    # axhline draws a horizontal line across the plot, here at the MEKi value
     ax_time.axhline(mean_perk_meki, color="gray", linestyle="--", label="MEKi")
     ax_time.set_xlabel("time after stimulation (min)")
     ax_time.set_ylabel("mean pERK intensity (camera counts)")
     ax_time.set_title("pERK response to stimulation")
+    # legend shows the names that we gave with label=...
     ax_time.legend()
     fig_time.tight_layout()
     fig_time
