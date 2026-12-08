@@ -75,9 +75,22 @@ def _(Path, tifffile):
     # setup.sh downloads the lecture images here, outside the course repo.
     data_folder = Path.home() / "cdb560-data" / "pERK"
 
+    # the first part of the file name of each sample (well and position), as in lecture 1;
+    # used in section 8 to choose a sample
+    file_prefix = {
+        "MEKi": "A1_200819_ppERK_timeseries_E6T_MIP_p0000",
+        "0 min": "A2_200819_ppERK_timeseries_E6T_MIP_p0006",
+        "5 min": "A3_200819_ppERK_timeseries_E6T_MIP_p0009",
+        "10 min": "A4_200819_ppERK_timeseries_E6T_MIP_p0012",
+        "30 min": "A5_200819_ppERK_timeseries_E6T_MIP_p0016",
+        "60 min": "A6_200819_ppERK_timeseries_E6T_MIP_p0020",
+        "120 min": "A7_200819_ppERK_timeseries_E6T_MIP_p0024",
+        "240 min": "A8_200819_ppERK_timeseries_E6T_MIP_p0028",
+    }
+
     nuclear_file = data_folder / "A2_200819_ppERK_timeseries_E6T_MIP_p0006_w0000.tif"
     nuclear_image = tifffile.imread(nuclear_file)
-    return data_folder, nuclear_image
+    return data_folder, file_prefix, nuclear_image
 
 
 @app.cell
@@ -488,6 +501,169 @@ def _(mo):
     mo.md(r"""
     **Question:** have we captured all relevant information here? If not, why not?
     """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 8. Cell outlines from the pERK image
+
+    So far we only found the nuclei. To measure pERK in the cytoplasm of each cell, we need
+    the outline of every whole cell. pERK is found throughout the cell, so the pERK image may
+    show where the cells are. Can Cellpose find the cell outlines in it?
+
+    We cannot give Cellpose our nuclei as starting points (*seeds*): `eval` has no option for
+    that. But Cellpose can look at **several channels at once**. So we try two inputs: the
+    pERK image alone, and the pERK image together with the nuclear image. `np.stack` puts the
+    two images on top of each other as two channels, and `channel_axis=-1` tells Cellpose
+    that the channels are in the last dimension.
+
+    To compare the samples, this section has its own variable `outline_condition` in the next
+    cell. Change the text between the quotes and run the cell again: the cells below then
+    repeat the steps from the previous sections for that sample. This takes a few seconds.
+    """)
+    return
+
+
+@app.cell
+def _():
+    # CHOOSE THE SAMPLE FOR THIS SECTION: "MEKi", "0 min", "5 min", "10 min", "30 min", "60 min", "120 min" or "240 min"
+    outline_condition = "0 min"
+    return (outline_condition,)
+
+
+@app.cell
+def _(data_folder, file_prefix, outline_condition, tifffile):
+    outline_prefix = file_prefix[outline_condition]
+
+    outline_nuclear_image = tifffile.imread(data_folder / f"{outline_prefix}_w0000.tif")
+    outline_perk_image = tifffile.imread(data_folder / f"{outline_prefix}_w0001.tif")
+    return outline_nuclear_image, outline_perk_image
+
+
+@app.cell
+def _(
+    cellpose_model,
+    clear_border,
+    np,
+    outline_nuclear_image,
+    remove_small_objects,
+):
+    # the nuclei of this sample: the same steps as in sections 3 and 6
+    nuclei_found = cellpose_model.eval(outline_nuclear_image)[0]
+    nuclei_no_small = remove_small_objects(nuclei_found, max_size=299)
+    outline_nuclei = clear_border(nuclei_no_small)
+
+    print("nuclei after cleanup:", len(np.unique(outline_nuclei)) - 1)
+    return (outline_nuclei,)
+
+
+@app.cell
+def _(cellpose_model, np, outline_nuclear_image, outline_perk_image):
+    # Cellpose on the pERK image alone
+    cell_masks_perk = cellpose_model.eval(outline_perk_image)[0]
+
+    # Cellpose on the pERK and the nuclear image together, as two channels
+    perk_and_nuclei = np.stack([outline_perk_image, outline_nuclear_image], axis=-1)
+    cell_masks_both = cellpose_model.eval(perk_and_nuclei, channel_axis=-1)[0]
+
+    print("cells found, pERK only:     ", cell_masks_perk.max())
+    print("cells found, pERK + nuclei: ", cell_masks_both.max())
+    return cell_masks_both, cell_masks_perk
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Is there a cell around every nucleus? We get the position of every nucleus with
+    `regionprops`, like in section 7. `cell_masks[rows, columns]` looks up the label of the
+    cell mask at many positions at once. A label of 0 means that there is no cell at that
+    position.
+    """)
+    return
+
+
+@app.cell
+def _(cell_masks_both, cell_masks_perk, np, outline_nuclei, regionprops):
+    outline_regions = regionprops(outline_nuclei)
+
+    # the nuclear positions as whole pixel numbers (row, column)
+    nucleus_rows = np.round([region.centroid[0] for region in outline_regions]).astype(int)
+    nucleus_columns = np.round([region.centroid[1] for region in outline_regions]).astype(int)
+
+    # the cell label at the position of each nucleus (0 = no cell there)
+    cell_at_nucleus_perk = cell_masks_perk[nucleus_rows, nucleus_columns]
+    cell_at_nucleus_both = cell_masks_both[nucleus_rows, nucleus_columns]
+
+    print("nuclei measured:                      ", len(nucleus_rows))
+    print("nuclei without a cell, pERK only:     ", np.sum(cell_at_nucleus_perk == 0))
+    print("nuclei without a cell, pERK + nuclei: ", np.sum(cell_at_nucleus_both == 0))
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Now look at the outlines. We show the whole image three times: the pERK image, and the
+    outlines of the cells that Cellpose found from the pERK image alone and from the pERK
+    image together with the nuclei, in red. The outlines of the nuclei are drawn in cyan.
+    The pERK image is dim, so its gray levels are stretched to the 2nd and 99.5th percentile
+    (display only).
+    """)
+    return
+
+
+@app.cell
+def _(
+    cell_masks_both,
+    cell_masks_perk,
+    find_boundaries,
+    np,
+    outline_condition,
+    outline_nuclei,
+    outline_perk_image,
+    plt,
+):
+    view_low, view_high = np.percentile(outline_perk_image, (2, 99.5))
+    perk_gray = np.clip((outline_perk_image - view_low) / (view_high - view_low), 0, 1)
+
+    # the pERK image as a red-green-blue image, with the cell outline pixels painted red
+    # and the nuclear outline pixels painted cyan (mode="thick" makes the lines wider)
+    outlines_perk = np.dstack([perk_gray, perk_gray, perk_gray])
+    outlines_perk[find_boundaries(cell_masks_perk, mode="thick")] = [1, 0, 0]
+    outlines_perk[find_boundaries(outline_nuclei, mode="thick")] = [0, 1, 1]
+
+    outlines_both = np.dstack([perk_gray, perk_gray, perk_gray])
+    outlines_both[find_boundaries(cell_masks_both, mode="thick")] = [1, 0, 0]
+    outlines_both[find_boundaries(outline_nuclei, mode="thick")] = [0, 1, 1]
+
+    fig_cells, axes_cells = plt.subplots(1, 3, figsize=(18, 6))
+    axes_cells[0].imshow(perk_gray, cmap="gray")
+    axes_cells[0].set_title(f"pERK image, {outline_condition}")
+    axes_cells[1].imshow(outlines_perk)
+    axes_cells[1].set_title("Cell outlines (red) from pERK only, nuclei (cyan)")
+    axes_cells[2].imshow(outlines_both)
+    axes_cells[2].set_title("Cell outlines (red) from pERK + nuclei, nuclei (cyan)")
+    for ax_cell in axes_cells:
+        ax_cell.set_xlabel("x (pixels)")
+        ax_cell.set_ylabel("y (pixels)")
+    fig_cells.tight_layout()
+    fig_cells
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Question:** which of the two inputs gives the better cell outlines? Where do the
+    outlines still go wrong? Is this cell segmentation usable for all the timepoints?
+    """)
+    return
+
+
+@app.cell
+def _():
     return
 
 
