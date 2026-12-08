@@ -31,7 +31,25 @@ def _():
     # cellpose: a trained program that finds cells and nuclei in images (see section 2)
     from cellpose import models
 
-    return Path, mo, models, plt, tifffile
+    # scikit-image: label2rgb gives every labeled object its own color,
+    # find_boundaries finds the outline pixels of labeled objects,
+    # remove_small_objects and clear_border clean up a label image (see section 6)
+    from skimage.color import label2rgb
+    from skimage.morphology import remove_small_objects
+    from skimage.segmentation import clear_border, find_boundaries
+
+    return (
+        Path,
+        clear_border,
+        find_boundaries,
+        label2rgb,
+        mo,
+        models,
+        np,
+        plt,
+        remove_small_objects,
+        tifffile,
+    )
 
 
 @app.cell(hide_code=True)
@@ -61,7 +79,7 @@ def _(Path, tifffile):
 
 @app.cell
 def _(nuclear_image, plt):
-    fig_nuclei, ax_nuclei = plt.subplots(figsize=(7, 7))
+    fig_nuclei, ax_nuclei = plt.subplots(figsize=(6, 6))
     shown_nuclei = ax_nuclei.imshow(nuclear_image, cmap="gray")
     ax_nuclei.set_title("Nuclear stain (DAPI), 0 min")
     ax_nuclei.set_xlabel("x (pixels)")
@@ -135,6 +153,193 @@ def _(models):
     # gpu=True uses the graphics card when there is one, otherwise the normal processor
     cellpose_model = models.CellposeModel(gpu=True)
     print("Cellpose is ready, running on:", cellpose_model.device)
+    return (cellpose_model,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 3. Run Cellpose on the nuclear image
+
+    Segmenting the image takes one line: `cellpose_model.eval(image)`. It gives back three
+    things. The first one, the **masks**, is the label image: this is the result we want.
+    The other two (`flows` and `styles`) are intermediate results of the network that we do
+    not need here, so we give them names starting with `_`, which tells Python (and us) that
+    we will not use them.
+    """)
+    return
+
+
+@app.cell
+def _(cellpose_model, nuclear_image):
+    import warnings
+
+    # hide a harmless technical warning from PyTorch, so that the output stays readable
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Sparse invariant checks")
+        nuclear_masks, _flows, _styles = cellpose_model.eval(nuclear_image)
+
+    print("label image shape:", nuclear_masks.shape)
+    print("data type:", nuclear_masks.dtype)
+    print("number of nuclei found:", nuclear_masks.max())
+    return (nuclear_masks,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 4. Look at the label image
+
+    The label image has the same shape as the nuclear image. Every pixel holds the number of
+    the nucleus it belongs to, and 0 for the background. So the largest number is also the
+    number of nuclei. To see it, we give each number its own color (`label2rgb`) and put it
+    next to the original image.
+
+    In the original image we stretch the gray levels a bit (the top 0.2% brightest pixels are
+    shown as white) so that the dim nuclei are visible too. This only changes how the image is
+    drawn, not the data.
+    """)
+    return
+
+
+@app.cell
+def _(label2rgb, np, nuclear_image, nuclear_masks, plt):
+    fig_masks, (ax_original, ax_labels) = plt.subplots(
+        1, 2, figsize=(14, 6), sharex=True, sharey=True
+    )
+    ax_original.imshow(nuclear_image, cmap="gray", vmax=np.percentile(nuclear_image, 99.8))
+    ax_original.set_title("Nuclear stain (DAPI), 0 min")
+
+    ax_labels.imshow(label2rgb(nuclear_masks, bg_label=0))
+    ax_labels.set_title(f"Cellpose label image: {nuclear_masks.max()} nuclei")
+
+    for ax_whole in (ax_original, ax_labels):
+        ax_whole.set_xlabel("x (pixels)")
+        ax_whole.set_ylabel("y (pixels)")
+    fig_masks.tight_layout()
+    fig_masks
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 5. Check the result by eye
+
+    A segmentation is only useful if it is right, so we always look at it closely. We cut
+    out a small part of the image (a *crop*, with the slicing from lecture 1) and draw the
+    outline of every nucleus on top of it, in red. We look at the original image on the left
+    and at the same crop with outlines on the right.
+
+    Look for nuclei that are merged, split in two, or missed.
+
+    To keep a figure, right-click it and choose *Save image as...*.
+    """)
+    return
+
+
+@app.cell
+def _(find_boundaries, np, nuclear_image, nuclear_masks, plt):
+    # the part of the image to look at: rows 500 to 756, columns 300 to 556
+    first_row, last_row = 500, 756
+    first_column, last_column = 300, 556
+
+    crop_image = nuclear_image[first_row:last_row, first_column:last_column]
+    crop_masks = nuclear_masks[first_row:last_row, first_column:last_column]
+
+    # a gray version of the crop, as red-green-blue image, with the outline pixels painted red
+    crop_gray = np.clip(crop_image / np.percentile(nuclear_image, 99.8), 0, 1)
+    crop_outlined = np.dstack([crop_gray, crop_gray, crop_gray])
+    crop_outlined[find_boundaries(crop_masks, mode="inner")] = [1, 0, 0]
+
+    # extent labels the axes with the pixel coordinates of the full image
+    crop_extent = (first_column, last_column, last_row, first_row)
+
+    fig_crop, (ax_crop, ax_crop_outlined) = plt.subplots(1, 2, figsize=(14, 6))
+    ax_crop.imshow(crop_gray, cmap="gray", extent=crop_extent)
+    ax_crop.set_title("Crop of the nuclear image")
+    ax_crop_outlined.imshow(crop_outlined, extent=crop_extent)
+    ax_crop_outlined.set_title("The same crop with the Cellpose outlines in red")
+    for ax_zoomed in (ax_crop, ax_crop_outlined):
+        ax_zoomed.set_xlabel("x (pixels)")
+        ax_zoomed.set_ylabel("y (pixels)")
+    fig_crop.tight_layout()
+    fig_crop
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 6. Clean up the segmentation
+
+    Not every object that Cellpose found is a nucleus we want to measure. Some objects are
+    small bits (fragments, debris), and some are cut off by the edge of the image, so their
+    size and brightness are not those of a whole nucleus. Removing such objects from the
+    label image is a standard cleanup step.
+
+    We do not have to write this ourselves: **scikit-image contains many built-in functions
+    for working with segmentations**. For example:
+
+    - `skimage.morphology`: functions that work on shapes, such as `remove_small_objects`,
+      `remove_small_holes` and `opening`
+    - `skimage.segmentation`: `clear_border` (removes objects at the edge of the image),
+      `expand_labels`, `relabel_sequential` and `find_boundaries`
+    - `skimage.measure`: `regionprops`, which measures properties such as the area and the
+      brightness of every object
+
+    We use two of them. `remove_small_objects(labels, max_size=299)` removes every object of
+    299 pixels or fewer, so objects smaller than 300 pixels. The 300 is a choice: look at the
+    result and adjust it if needed. `clear_border(labels)` removes every object that touches
+    the edge of the image. Both work directly on the label image, and every nucleus that is
+    left keeps its number.
+    """)
+    return
+
+
+@app.cell
+def _(clear_border, np, nuclear_masks, remove_small_objects):
+    # remove objects of 299 pixels or fewer
+    masks_no_small = remove_small_objects(nuclear_masks, max_size=299)
+
+    # remove objects that touch the edge of the image
+    masks_clean = clear_border(masks_no_small)
+
+    # Removing objects leaves gaps in the numbering, so the largest label is no longer the
+    # number of nuclei. Instead we count the different label numbers (np.unique) and
+    # subtract 1 for the background (0).
+    print("nuclei found by Cellpose:      ", len(np.unique(nuclear_masks)) - 1)
+    print("after removing small objects:  ", len(np.unique(masks_no_small)) - 1)
+    print("after removing border objects: ", len(np.unique(masks_clean)) - 1)
+    return (masks_clean,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    To see what the cleanup removed, we make a color image with three layers (red, green
+    and blue, like in lecture 1). `np.stack` puts the layers on top of each other. The red
+    layer shows everything Cellpose found, the green layer only what we kept, and the blue
+    layer is empty. Nuclei that we kept are red and green together, which is **yellow**.
+    Nuclei that were removed only appear in the red layer, so they are **red**.
+    """)
+    return
+
+
+@app.cell
+def _(masks_clean, np, nuclear_masks, plt):
+    cleanup_overlay = np.stack(
+        [nuclear_masks > 0, masks_clean > 0, np.zeros(nuclear_masks.shape, dtype=bool)],
+        axis=2,
+    ).astype(float)
+
+    fig_cleanup, ax_cleanup = plt.subplots(figsize=(6, 6))
+    ax_cleanup.imshow(cleanup_overlay)
+    ax_cleanup.set_title("Cleanup: yellow = kept, red = removed")
+    ax_cleanup.set_xlabel("x (pixels)")
+    ax_cleanup.set_ylabel("y (pixels)")
+    fig_cleanup.tight_layout()
+    fig_cleanup
     return
 
 
