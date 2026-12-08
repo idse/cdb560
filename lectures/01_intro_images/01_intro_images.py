@@ -305,7 +305,7 @@ def _(mo):
       the figure and a *pair* of axes, which we name `ax_nuclear` and `ax_perk`
       (the parentheses on the left unpack the pair). Then we call the same methods
       as above, once for each axes.
-    - `figsize=(11, 5.5)` sets the size of the figure in inches. `tight_layout()` is
+    - `figsize=(11, 6)` sets the size of the figure in inches. `tight_layout()` is
       a method of the *figure*: it spaces the axes so labels do not overlap.
     """)
     return
@@ -313,7 +313,7 @@ def _(mo):
 
 @app.cell
 def _(nuclear_image, perk_image, plt):
-    fig_side, (ax_nuclear, ax_perk) = plt.subplots(1, 2, figsize=(11, 5.5))
+    fig_side, (ax_nuclear, ax_perk) = plt.subplots(1, 2, figsize=(11, 6))
 
     ax_nuclear.imshow(nuclear_image, cmap="gray")
     ax_nuclear.set_title("Nuclei (channel 0)")
@@ -417,7 +417,7 @@ def _(mo):
 
 @app.cell
 def _(perk_image, plt):
-    fig_hist, ax_hist = plt.subplots(figsize=(8, 4))
+    fig_hist, ax_hist = plt.subplots(figsize=(8, 6))
     ax_hist.hist(perk_image.ravel(), bins=200, color="gray")
     ax_hist.set_yscale("log")
     ax_hist.set_xlabel("pixel intensity (camera counts)")
@@ -499,6 +499,77 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ### Choosing display limits with percentiles
+
+    Moving sliders until the image looks right is slow, and everybody ends up with
+    different numbers. A practical, repeatable alternative is to let the data decide,
+    using **percentiles**.
+
+    The 2nd percentile is the value below which 2% of all pixels lie, and the 98th
+    percentile is the value below which 98% of all pixels lie.
+    `np.percentile(image, (2, 98))` gives both numbers. If we use them as the black and
+    white points, the darkest 2% of the pixels are drawn black and the brightest 2% white,
+    and all gray levels are used for the 96% in between. A few extremely bright pixels no
+    longer decide how the whole image looks.
+    """)
+    return
+
+
+@app.cell
+def _(np, perk_image):
+    percentile_low, percentile_high = np.percentile(perk_image, (2, 98))
+
+    print(f"2nd percentile: {percentile_low:.0f}   98th percentile: {percentile_high:.0f}")
+    print(f"lowest value:   {perk_image.min()}   highest value:   {perk_image.max()}")
+    return percentile_high, percentile_low
+
+
+@app.cell
+def _(percentile_high, percentile_low, perk_image, plt):
+    fig_percentile, axes_percentile = plt.subplots(1, 2, figsize=(13, 6))
+
+    # left: the default, lowest value = black and highest value = white
+    view_default = axes_percentile[0].imshow(perk_image, cmap="gray")
+    axes_percentile[0].set_title("default: lowest to highest value")
+    fig_percentile.colorbar(view_default, ax=axes_percentile[0], label="intensity (camera counts)", shrink=0.8)
+
+    # right: 2nd percentile = black and 98th percentile = white
+    view_percentile = axes_percentile[1].imshow(
+        perk_image, cmap="gray", vmin=percentile_low, vmax=percentile_high
+    )
+    axes_percentile[1].set_title("display limits from the 2nd and 98th percentile")
+    fig_percentile.colorbar(view_percentile, ax=axes_percentile[1], label="intensity (camera counts)", shrink=0.8)
+
+    for ax_percentile in axes_percentile:
+        ax_percentile.set_xlabel("x (pixels)")
+        ax_percentile.set_ylabel("y (pixels)")
+    fig_percentile.tight_layout()
+    fig_percentile
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Like the slider, this changes only how the image is *shown*: `vmin` and `vmax` tell
+    `imshow` which values to draw black and white, and the numbers in `perk_image` stay
+    exactly the same. That matters, because all measurements should be made on the original
+    numbers. (scikit-image has a function, `exposure.rescale_intensity`, that makes a new,
+    rescaled *copy* of the image. It gives the same picture, but never measure on such a copy.)
+
+    **Exercise 4.4:** in the first cell above, change `(2, 98)` to `(0.1, 99.9)` and then to
+    `(10, 90)`. How do the two numbers and the image change? Which version would you show
+    to a colleague, and why?
+
+    **Exercise 4.5:** do the same for the nuclear image: compute its 2nd and 98th
+    percentile and show it with these display limits.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## 5. Browse the time series
 
     There is one image for each of 8 samples. Their filenames differ only in the
@@ -571,10 +642,53 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    Choose a sample from the dropdown. Both pERK images are shown with the **same
-    display limits**, so brightness can be compared between samples. If each image
-    were stretched to its own range, a weak sample would look as bright as a strong one.
+    To compare samples by eye, all images must be shown with the **same display limits**.
+    If every image were stretched to its own range, a weak sample would look as bright as
+    a strong one. We choose the shared limits with the percentiles from above, using all
+    8 samples: the **lowest 2nd percentile** becomes black and the **highest 98th
+    percentile** becomes white. Then no image has more than 2% of its pixels drawn pure
+    white or pure black. Nuclei and pERK are different stains, so each gets its own pair
+    of limits.
 
+    To go through all samples we use a `for` loop. `for sample_start in
+    file_start.values():` repeats the indented lines below it once for each sample
+    (`file_start.values()` gives the values of the dictionary, the first parts of the
+    filenames). In every round we load the two images and store their percentiles in
+    lists. Section 6 uses loops again and explains them further. `min(...)` and `max(...)`
+    give the smallest and the largest number in a list.
+    """)
+    return
+
+
+@app.cell
+def _(data_folder, file_start, np, tifffile):
+    nuclear_lows, nuclear_highs = [], []
+    perk_lows, perk_highs = [], []
+
+    for sample_start in file_start.values():
+        nuclear_sample = tifffile.imread(data_folder + "/" + sample_start + "_w0000.tif")
+        perk_sample = tifffile.imread(data_folder + "/" + sample_start + "_w0001.tif")
+
+        low_nuclear, high_nuclear = np.percentile(nuclear_sample, (2, 98))
+        low_perk, high_perk = np.percentile(perk_sample, (2, 98))
+
+        nuclear_lows.append(low_nuclear)
+        nuclear_highs.append(high_nuclear)
+        perk_lows.append(low_perk)
+        perk_highs.append(high_perk)
+
+    # shared display limits: lowest of the 2nd percentiles, highest of the 98th percentiles
+    nuclear_low, nuclear_high = min(nuclear_lows), max(nuclear_highs)
+    perk_low, perk_high = min(perk_lows), max(perk_highs)
+
+    print(f"nuclei: black = {nuclear_low:.0f}, white = {nuclear_high:.0f}")
+    print(f"pERK:   black = {perk_low:.0f}, white = {perk_high:.0f}")
+    return nuclear_high, nuclear_low, perk_high, perk_low
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     The dropdown (`mo.ui.dropdown`) is a widget from marimo. Its options are the names
     in our dictionary: `file_start.keys()` gives the keys, and `list(...)` turns them
     into a list. After you choose, `file_start[condition]` looks up the filename start
@@ -595,24 +709,37 @@ def _(file_start, mo):
 
 
 @app.cell
-def _(condition_dropdown, data_folder, file_start, plt, tifffile):
+def _(
+    condition_dropdown,
+    data_folder,
+    file_start,
+    nuclear_high,
+    nuclear_low,
+    perk_high,
+    perk_low,
+    plt,
+    tifffile,
+):
     condition = condition_dropdown.value
     start = data_folder + "/" + file_start[condition]
 
     browse_nuclear = tifffile.imread(start + "_w0000.tif")
     browse_perk = tifffile.imread(start + "_w0001.tif")
 
-    fig_browse, (ax_n, ax_p) = plt.subplots(1, 2, figsize=(11, 5.5))
+    # the same display limits for every sample (computed in the cell above)
+    fig_browse, (ax_n, ax_p) = plt.subplots(1, 2, figsize=(13, 6))
 
-    ax_n.imshow(browse_nuclear, cmap="gray", vmin=400, vmax=8000)
+    view_n = ax_n.imshow(browse_nuclear, cmap="gray", vmin=nuclear_low, vmax=nuclear_high)
     ax_n.set_title("Nuclei: " + condition)
     ax_n.set_xlabel("x (pixels)")
     ax_n.set_ylabel("y (pixels)")
+    fig_browse.colorbar(view_n, ax=ax_n, label="intensity (camera counts)", shrink=0.8)
 
-    ax_p.imshow(browse_perk, cmap="gray", vmin=400, vmax=5000)
+    view_p = ax_p.imshow(browse_perk, cmap="gray", vmin=perk_low, vmax=perk_high)
     ax_p.set_title("pERK: " + condition)
     ax_p.set_xlabel("x (pixels)")
     ax_p.set_ylabel("y (pixels)")
+    fig_browse.colorbar(view_p, ax=ax_p, label="intensity (camera counts)", shrink=0.8)
 
     fig_browse.tight_layout()
     fig_browse
@@ -628,8 +755,11 @@ def _(mo):
 
     **Question:** at which time point is the pERK signal strongest?
 
-    **Exercise 5.4:** ask Claude to *"change the display limits of the pERK image so
-    the dim samples are easier to see"*, and look at what happens to the bright ones.
+    **Exercise 5.4:** the MEKi and 0 min pERK images look dark. In the browse cell, replace
+    `vmin=perk_low, vmax=perk_high` in the pERK `imshow` by the limits of the image itself:
+    `vmin=np.percentile(browse_perk, 2), vmax=np.percentile(browse_perk, 98)`. Look at the
+    MEKi, 0 min and 10 min samples again. What changes? Why would it be wrong to compare
+    samples that are shown like this?
     """)
     return
 
@@ -643,7 +773,8 @@ def _(mo):
     of all pixel values. We load the pERK image of each time point, take its mean,
     and collect the results in a list.
 
-    Doing the same steps for 7 images is a job for a **loop**. In the cell below:
+    We repeat the same steps for 7 images, so we use a **loop** again (the first one was in
+    section 5). Here is how it works in detail. In the cell below:
 
     - `time_points` is a list of the times. `mean_perk = []` is an empty list that
       we will fill.
@@ -701,7 +832,7 @@ def _(data_folder, file_start, tifffile):
 
 @app.cell
 def _(mean_perk, mean_perk_meki, plt, time_points):
-    fig_time, ax_time = plt.subplots(figsize=(8, 5))
+    fig_time, ax_time = plt.subplots(figsize=(8, 6))
     # "o-" means: a round marker ("o") at each point, joined by a line ("-")
     ax_time.plot(time_points, mean_perk, "o-", color="tab:red", markersize=8,
                  label="stimulated")
