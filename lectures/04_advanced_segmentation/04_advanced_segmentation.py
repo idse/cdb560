@@ -20,7 +20,13 @@ def _(mo):
 
     There is no single object to find, and a line that is only a few pixels wide cannot be
     outlined like a cell. For such images we need something more than Cellpose.
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## Outline
 
     1. **Why blob segmentation fails** for thin, long and branching structures.
