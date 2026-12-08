@@ -86,8 +86,10 @@ def _():
 
     # setup.sh downloads the lecture images here, outside the course repo.
     # Path.home() is your home folder, so this works on every computer.
+    data_path = Path.home() / "cdb560-data" / "pERK"
+
     # str(...) turns the path into text, so that we can glue file names to it with +.
-    data_folder = str(Path.home() / "cdb560-data" / "pERK")
+    data_folder = str(data_path)
 
     # folder + "/" + filename gives the full path of each file
     nuclear_file = data_folder + "/A2_200819_ppERK_timeseries_E6T_MIP_p0006_w0000.tif"
@@ -461,11 +463,14 @@ def _(mo):
 @app.cell
 def _(mo, perk_image):
     # int(...) turns a number into a whole number: the slider works with whole numbers
+    lowest_value = int(perk_image.min())
+    highest_value = int(perk_image.max())
+
     contrast_slider = mo.ui.range_slider(
         start=0,
-        stop=int(perk_image.max()),
+        stop=highest_value,
         step=50,
-        value=[int(perk_image.min()), int(perk_image.max())],
+        value=[lowest_value, highest_value],
         label="display limits",
         show_value=True,
         full_width=True,
@@ -718,8 +723,11 @@ def _(mo):
 
 @app.cell
 def _(file_prefix, mo):
+    # the names of the samples: the keys of the dictionary, as a list
+    sample_names = list(file_prefix.keys())
+
     condition_dropdown = mo.ui.dropdown(
-        options=list(file_prefix.keys()),
+        options=sample_names,
         value="0 min",
         label="sample",
     )
