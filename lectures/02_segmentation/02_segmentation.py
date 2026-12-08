@@ -780,12 +780,25 @@ def _(mo):
 
     `file_prefix.items()` gives the name and the file prefix of every sample, one pair in
     every round of the loop.
+
+    **Saving the label images.** Segmenting takes a while, and we do not want to do it again
+    every time we need the result, for example in the next lecture. So we save the label
+    images of every sample to files. `tifffile.imwrite(file, array)` writes an array to a TIF
+    file: it is the opposite of `tifffile.imread`. A label image holds whole numbers, so we
+    save it as `uint16` (whole numbers from 0 to 65535, see lecture 1) after converting it with
+    `.astype("uint16")`. The files can also be opened in Fiji or ImageJ. They go in a new
+    folder next to the images: `segmentation_folder.mkdir(exist_ok=True)` creates the folder,
+    and `exist_ok=True` means that nothing happens if the folder exists already. The file
+    names are the file prefix followed by `_nuclei.tif` or `_rings.tif`. At the end we load
+    one of the files again with `tifffile.imread` to check that we get the same label image
+    back.
     """)
     return
 
 
 @app.cell
 def _(
+    Path,
     cellpose_model,
     clear_border,
     data_folder,
@@ -798,6 +811,10 @@ def _(
     tifffile,
 ):
     results = {}
+
+    # the folder for the label images, next to the folder with the images
+    segmentation_folder = Path.home() / "cdb560-data" / "pERK_segmentation"
+    segmentation_folder.mkdir(exist_ok=True)
 
     for sample_name, sample_prefix in file_prefix.items():
         sample_nuclear_image = tifffile.imread(data_folder / f"{sample_prefix}_w0000.tif")
@@ -812,6 +829,14 @@ def _(
         # the rings around the nuclei (section 9)
         sample_rings = np.where(sample_nuclei > 0, 0, dilation(sample_nuclei, ring_footprint))
 
+        # save the two label images, so that we do not have to segment again
+        tifffile.imwrite(
+            segmentation_folder / f"{sample_prefix}_nuclei.tif", sample_nuclei.astype("uint16")
+        )
+        tifffile.imwrite(
+            segmentation_folder / f"{sample_prefix}_rings.tif", sample_rings.astype("uint16")
+        )
+
         # the mean pERK in every nucleus and in every ring (section 7)
         sample_nucleus_regions = regionprops(sample_nuclei, intensity_image=sample_perk_image)
         sample_ring_regions = regionprops(sample_rings, intensity_image=sample_perk_image)
@@ -823,6 +848,11 @@ def _(
             "ring_perk": np.array([region.intensity_mean for region in sample_ring_regions]),
         }
         print(f"{sample_name:>8}: {len(sample_nucleus_regions)} nuclei, {len(sample_ring_regions)} rings")
+
+    # check: load the last saved file again and compare it with the label image in memory
+    reloaded_nuclei = tifffile.imread(segmentation_folder / f"{sample_prefix}_nuclei.tif")
+    print("saved in:", segmentation_folder)
+    print("reloaded label image is identical:", np.array_equal(reloaded_nuclei, sample_nuclei))
     return (results,)
 
 
