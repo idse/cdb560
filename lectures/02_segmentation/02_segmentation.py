@@ -171,6 +171,7 @@ def _(mo):
 
 @app.cell
 def _(models):
+    # models.CellposeModel(...) loads the trained network into memory;
     # gpu=True uses the graphics card when there is one, otherwise the normal processor
     cellpose_model = models.CellposeModel(gpu=True)
     print("Cellpose is ready, running on:", cellpose_model.device)
@@ -195,7 +196,9 @@ def _(mo):
 def _(cellpose_model, nuclear_image):
     import warnings
 
-    # hide a harmless technical warning from PyTorch, so that the output stays readable
+    # hide a harmless technical warning from PyTorch, so that the output stays readable:
+    # the lines indented under `with` run with this setting, and afterwards warnings are
+    # shown as normal again
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Sparse invariant checks")
         nuclear_masks, _flows, _styles = cellpose_model.eval(nuclear_image)
@@ -225,6 +228,8 @@ def _(mo):
 
 @app.cell
 def _(label2rgb, np, nuclear_image, nuclear_masks, plt):
+    # plt.subplots(1, 2) gives the figure and two axes; the brackets unpack the two axes
+    # into two names
     fig_masks, (ax_original, ax_labels) = plt.subplots(
         1, 2, figsize=(14, 6), sharex=True, sharey=True
     )
@@ -251,6 +256,13 @@ def _(mo):
     out a small part of the image (a *crop*, with the slicing from lecture 1) and draw the
     outline of every nucleus on top of it, in red. We look at the original image on the left
     and at the same crop with outlines on the right.
+
+    To draw red outlines we need a color image. `np.dstack` stacks three copies of the gray
+    crop as the red, green and blue layers (equal layers look gray), and then we paint the
+    outline pixels red: `find_boundaries(crop_masks, mode="inner")` is `True` for the pixels
+    along the edge of every nucleus. The gray crop is stretched to the 99.8th percentile, so some pixels
+    become brighter than 1; `np.clip(x, 0, 1)` sets everything below 0 to 0 and everything
+    above 1 to 1, because a color image needs values between 0 and 1.
 
     Look for nuclei that are merged, split in two, or missed.
 
@@ -327,8 +339,8 @@ def _(clear_border, np, nuclear_masks, remove_small_objects):
     masks_clean = clear_border(masks_no_small)
 
     # Removing objects leaves gaps in the numbering, so the largest label is no longer the
-    # number of nuclei. Instead we count the different label numbers (np.unique) and
-    # subtract 1 for the background (0).
+    # number of nuclei. Instead we count the different label numbers (`np.unique` lists
+    # every number in an array once) and subtract 1 for the background (0).
     print("nuclei found by Cellpose:      ", len(np.unique(nuclear_masks)) - 1)
     print("after removing small objects:  ", len(np.unique(masks_no_small)) - 1)
     print("after removing border objects: ", len(np.unique(masks_clean)) - 1)
@@ -339,8 +351,11 @@ def _(clear_border, np, nuclear_masks, remove_small_objects):
 def _(mo):
     mo.md(r"""
     To see what the cleanup removed, we make a color image with three layers (red, green
-    and blue, like in lecture 1). `np.stack` puts the layers on top of each other. The red
-    layer shows everything Cellpose found, the green layer only what we kept, and the blue
+    and blue, like in lecture 1). `np.stack` puts the layers on top of each other. Each layer is
+    a **mask**: `nuclear_masks > 0` compares every pixel with 0 and gives `True` where there
+    is a nucleus and `False` everywhere else (numpy does this for all pixels at once).
+    `.astype(float)` turns `True` and `False` into the numbers 1.0 and 0.0, which the image
+    display needs as colors. The red layer shows everything Cellpose found, the green layer only what we kept, and the blue
     layer is empty. Nuclei that we kept are red and green together, which is **yellow**.
     Nuclei that were removed only appear in the red layer, so they are **red**.
     """)
@@ -405,6 +420,9 @@ def _(mo):
     For a histogram we need the areas of all nuclei in one list.
     `[region.area for region in nucleus_regions]` is a short way to write a loop that builds
     a list: for every `region` in `nucleus_regions`, take its `area` and add it to the list.
+
+    `ax.hist(values, bins=30)` counts how many values fall in each of 30 ranges (bins) and
+    draws a bar for each range.
     """)
     return
 
@@ -585,6 +603,10 @@ def _(mo):
     `regionprops`, like in section 7. `cell_masks[rows, columns]` looks up the label of the
     cell mask at many positions at once. A label of 0 means that there is no cell at that
     position.
+
+    Positions in an array must be whole numbers, so we round the centroids with `np.round` and
+    convert them with `.astype(int)`. `cell_at_nucleus == 0` is `True` for every nucleus
+    without a cell, and `np.sum` of `True` and `False` values counts the `True` ones.
     """)
     return
 
@@ -681,7 +703,8 @@ def _(mo):
     cell, so the pERK signal in the ring approximates the cytoplasmic pERK of that cell.
 
     **First attempt.** We grow the nuclear mask outward and then keep only the new pixels:
-    - `nuclear_mask = masks_clean > 0` is `True` inside the nuclei and `False` outside.
+    - `nuclear_mask = masks_clean > 0` is a mask (see section 6): `True` inside the nuclei and
+      `False` outside.
     - `disk(3)` is a small disk with a radius of 3 pixels. It sets how far the mask grows,
       so it sets the width of the ring.
     - `dilation(mask, disk)` makes every object in the mask bigger by that disk.
@@ -791,7 +814,7 @@ def _(mo):
     and `exist_ok=True` means that nothing happens if the folder exists already. The file
     names are the file prefix followed by `_nuclei.tif` or `_rings.tif`. At the end we load
     one of the files again with `tifffile.imread` to check that we get the same label image
-    back.
+    back (`np.array_equal(a, b)` tells whether two arrays are exactly the same).
     """)
     return
 
@@ -868,7 +891,8 @@ def _(mo):
     The histogram shows, for every cell, the mean pERK in its nucleus and in its ring. Both
     histograms use the same bins, so they can be compared: `np.linspace(a, b, 31)` gives 31
     evenly spaced values from `a` to `b`, which are the edges of 30 bins. `alpha=0.6` makes
-    the bars see-through, so that both histograms stay visible.
+    the bars see-through, so that both histograms stay visible. `label=` gives every histogram
+    a name, and `ax.legend()` shows the names.
     """)
     return
 
