@@ -34,16 +34,21 @@ def _():
     # scikit-image: label2rgb gives every labeled object its own color,
     # find_boundaries finds the outline pixels of labeled objects,
     # remove_small_objects and clear_border clean up a label image (see section 6),
-    # regionprops measures the objects in a label image (see section 7)
+    # regionprops measures the objects in a label image (see section 7),
+    # label finds the separate objects in a mask, and disk and dilation grow
+    # objects outward (see section 9)
     from skimage.color import label2rgb
-    from skimage.measure import regionprops
-    from skimage.morphology import remove_small_objects
+    from skimage.measure import label, regionprops
+    from skimage.morphology import dilation, disk, remove_small_objects
     from skimage.segmentation import clear_border, find_boundaries
 
     return (
         Path,
         clear_border,
+        dilation,
+        disk,
         find_boundaries,
+        label,
         label2rgb,
         mo,
         models,
@@ -659,6 +664,213 @@ def _(mo):
     **Question:** which of the two inputs gives the better cell outlines? Where do the
     outlines still go wrong? Is this cell segmentation usable for all the timepoints?
     """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 9. Cytoplasmic rings
+
+    In section 8, Cellpose found the cell outlines well when the pERK signal is strong, but
+    from the pERK image alone it missed many cells in dim samples such as 0 min and 240 min.
+    So we cannot rely on the cell segmentation for all the images.
+
+    An approximation that only needs the nuclei, which Cellpose finds reliably, is to draw a
+    **ring** around every nucleus. If the ring is thin, it lies in the cytoplasm of the same
+    cell, so the pERK signal in the ring approximates the cytoplasmic pERK of that cell.
+
+    **First attempt.** We grow the nuclear mask outward and then keep only the new pixels:
+    - `nuclear_mask = masks_clean > 0` is `True` inside the nuclei and `False` outside.
+    - `disk(3)` is a small disk with a radius of 3 pixels. It sets how far the mask grows,
+      so it sets the width of the ring.
+    - `dilation(mask, disk)` makes every object in the mask bigger by that disk.
+    - `^` ("exclusive or") keeps the pixels that are in one of the two masks but not in
+      both: here the pixels of the grown mask that are not in the original mask. That is the ring.
+    - `label(mask)` finds the separate objects in a mask and numbers them.
+    """)
+    return
+
+
+@app.cell
+def _(dilation, disk, label, masks_clean, np):
+    ring_footprint = disk(3)
+    nuclear_mask = masks_clean > 0
+
+    # grow the mask, then keep only the pixels that are not in the original mask
+    first_ring_mask = dilation(nuclear_mask, ring_footprint) ^ nuclear_mask
+
+    print("number of nuclei:               ", len(np.unique(masks_clean)) - 1)
+    print("number of objects in ring mask: ", label(first_ring_mask).max())
+    return first_ring_mask, ring_footprint
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Question:** the two numbers are different. Why? What does this mean if we want to
+    measure the ring of each cell separately?
+
+    **Solution.** The rings of nuclei that lie close together touch and merge into one object,
+    and a mask does not know which ring belongs to which nucleus. So we do the dilation on
+    the **label image** instead of the mask. Now every nucleus grows with its own number
+    (where two growing nuclei meet, the larger number wins). Afterwards we set the nuclei
+    themselves to 0, with `np.where(masks_clean > 0, 0, grown_labels)`: where the pixel is
+    inside a nucleus take 0, everywhere else take the grown label. What is left are the rings,
+    and every ring has the number of its nucleus.
+    """)
+    return
+
+
+@app.cell
+def _(dilation, masks_clean, np, ring_footprint):
+    # grow every nucleus with its own number
+    grown_labels = dilation(masks_clean, ring_footprint)
+
+    # set the nuclei themselves to 0: what is left are the rings
+    cytoplasm_rings = np.where(masks_clean > 0, 0, grown_labels)
+
+    print("number of nuclei: ", len(np.unique(masks_clean)) - 1)
+    print("number of rings:  ", len(np.unique(cytoplasm_rings)) - 1)
+    return (cytoplasm_rings,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Now we compare the two results. In both images every object has its own color. In the
+    first attempt neighboring rings have merged into big objects. In the solution there is
+    one ring for every nucleus.
+    """)
+    return
+
+
+@app.cell
+def _(cytoplasm_rings, first_ring_mask, label, label2rgb, plt):
+    fig_rings, axes_rings = plt.subplots(1, 2, figsize=(14, 6))
+    axes_rings[0].imshow(label2rgb(label(first_ring_mask), bg_label=0))
+    axes_rings[0].set_title("First attempt: the objects in the ring mask")
+    axes_rings[1].imshow(label2rgb(cytoplasm_rings, bg_label=0))
+    axes_rings[1].set_title("Solution: one ring for every nucleus")
+    for ax_ring in axes_rings:
+        ax_ring.set_xlabel("x (pixels)")
+        ax_ring.set_ylabel("y (pixels)")
+    fig_rings.tight_layout()
+    fig_rings
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 10. Measure all samples
+
+    So far we looked at one sample at a time. To follow pERK over time we need the same steps
+    for all 8 samples: find the nuclei with Cellpose, clean them up, make the rings, and
+    measure the mean pERK in every nucleus and in its ring. We repeat the steps for every
+    sample with a `for` loop, like in lecture 1. This takes a while, because Cellpose runs
+    8 times (roughly 20 seconds with a graphics card, longer without).
+
+    The results go into a dictionary `results` with one entry for every sample, named like in
+    `file_prefix`, for example `results["10 min"]`. Each entry is itself a dictionary with
+    four items: the label image of the nuclei (`"nuclei"`), the label image of the rings
+    (`"rings"`), and the mean pERK of every nucleus (`"nuclear_perk"`) and of every ring
+    (`"ring_perk"`). A ring has the number of its nucleus, so the n-th number of
+    `"nuclear_perk"` and the n-th number of `"ring_perk"` belong to the same cell.
+
+    `file_prefix.items()` gives the name and the file prefix of every sample, one pair in
+    every round of the loop.
+    """)
+    return
+
+
+@app.cell
+def _(
+    cellpose_model,
+    clear_border,
+    data_folder,
+    dilation,
+    file_prefix,
+    np,
+    regionprops,
+    remove_small_objects,
+    ring_footprint,
+    tifffile,
+):
+    results = {}
+
+    for sample_name, sample_prefix in file_prefix.items():
+        sample_nuclear_image = tifffile.imread(data_folder / f"{sample_prefix}_w0000.tif")
+        sample_perk_image = tifffile.imread(data_folder / f"{sample_prefix}_w0001.tif")
+
+        # the nuclei: Cellpose, then remove small objects and objects at the border
+        # (sections 3 and 6)
+        sample_nuclei = cellpose_model.eval(sample_nuclear_image)[0]
+        sample_nuclei = remove_small_objects(sample_nuclei, max_size=299)
+        sample_nuclei = clear_border(sample_nuclei)
+
+        # the rings around the nuclei (section 9)
+        sample_rings = np.where(sample_nuclei > 0, 0, dilation(sample_nuclei, ring_footprint))
+
+        # the mean pERK in every nucleus and in every ring (section 7)
+        sample_nucleus_regions = regionprops(sample_nuclei, intensity_image=sample_perk_image)
+        sample_ring_regions = regionprops(sample_rings, intensity_image=sample_perk_image)
+
+        results[sample_name] = {
+            "nuclei": sample_nuclei,
+            "rings": sample_rings,
+            "nuclear_perk": np.array([region.intensity_mean for region in sample_nucleus_regions]),
+            "ring_perk": np.array([region.intensity_mean for region in sample_ring_regions]),
+        }
+        print(f"{sample_name:>8}: {len(sample_nucleus_regions)} nuclei, {len(sample_ring_regions)} rings")
+    return (results,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 11. Nuclear and cytoplasmic pERK
+
+    Now we compare the pERK in the nuclei with the pERK in the rings, one sample at a time.
+    The variable `histogram_condition` in the next cell chooses the sample. Change the text
+    between the quotes to one of the names in `file_prefix`, and run the cell again.
+
+    The histogram shows, for every cell, the mean pERK in its nucleus and in its ring. Both
+    histograms use the same bins, so they can be compared: `np.linspace(a, b, 31)` gives 31
+    evenly spaced values from `a` to `b`, which are the edges of 30 bins. `alpha=0.6` makes
+    the bars see-through, so that both histograms stay visible.
+    """)
+    return
+
+
+@app.cell
+def _():
+    # CHOOSE THE SAMPLE FOR THE HISTOGRAM: "MEKi", "0 min", "5 min", "10 min", "30 min", "60 min", "120 min" or "240 min"
+    histogram_condition = "10 min"
+    return (histogram_condition,)
+
+
+@app.cell
+def _(histogram_condition, np, plt, results):
+    nuclear_values = results[histogram_condition]["nuclear_perk"]
+    ring_values = results[histogram_condition]["ring_perk"]
+
+    # the same bins for both histograms
+    bin_edges = np.linspace(
+        min(nuclear_values.min(), ring_values.min()),
+        max(nuclear_values.max(), ring_values.max()),
+        31,
+    )
+
+    fig_nuclear_ring, ax_nuclear_ring = plt.subplots(figsize=(8, 6))
+    ax_nuclear_ring.hist(nuclear_values, bins=bin_edges, alpha=0.6, label="nuclear")
+    ax_nuclear_ring.hist(ring_values, bins=bin_edges, alpha=0.6, label="cytoplasmic ring")
+    ax_nuclear_ring.set_xlabel("mean pERK intensity in the cell (camera counts)")
+    ax_nuclear_ring.set_ylabel("number of cells")
+    ax_nuclear_ring.set_title(f"pERK in nuclei and cytoplasmic rings, {histogram_condition}")
+    ax_nuclear_ring.legend()
+    fig_nuclear_ring.tight_layout()
+    fig_nuclear_ring
     return
 
 
