@@ -614,7 +614,7 @@ def _(mo):
 
 @app.cell
 def _():
-    file_start = {
+    file_prefix = {
         "MEKi": "A1_200819_ppERK_timeseries_E6T_MIP_p0000",
         "0 min": "A2_200819_ppERK_timeseries_E6T_MIP_p0006",
         "5 min": "A3_200819_ppERK_timeseries_E6T_MIP_p0009",
@@ -624,17 +624,17 @@ def _():
         "120 min": "A7_200819_ppERK_timeseries_E6T_MIP_p0024",
         "240 min": "A8_200819_ppERK_timeseries_E6T_MIP_p0028",
     }
-    return (file_start,)
+    return (file_prefix,)
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Exercise 5.1:** in a new cell, look up the filename start of the 30 min sample
-    with `file_start["30 min"]` and show it with `print(...)`.
+    **Exercise 5.1:** in a new cell, look up the filename prefix of the 30 min sample
+    with `file_prefix["30 min"]` and show it with `print(...)`.
 
     **Exercise 5.2:** now look up a sample that is not in the dictionary, for example
-    `file_start["15 min"]`. Read the error message. What does it tell you?
+    `file_prefix["15 min"]`. Read the error message. What does it tell you?
     """)
     return
 
@@ -650,9 +650,9 @@ def _(mo):
     white or pure black. Nuclei and pERK are different stains, so each gets its own pair
     of limits.
 
-    To go through all samples we use a `for` loop. `for sample_start in
-    file_start.values():` repeats the indented lines below it once for each sample
-    (`file_start.values()` gives the values of the dictionary, the first parts of the
+    To go through all samples we use a `for` loop. `for sample_prefix in
+    file_prefix.values():` repeats the indented lines below it once for each sample
+    (`file_prefix.values()` gives the values of the dictionary, the first parts of the
     filenames). In every round we load the two images and store their percentiles in
     lists. Section 6 uses loops again and explains them further. `min(...)` and `max(...)`
     give the smallest and the largest number in a list.
@@ -661,13 +661,13 @@ def _(mo):
 
 
 @app.cell
-def _(data_folder, file_start, np, tifffile):
+def _(data_folder, file_prefix, np, tifffile):
     nuclear_lows, nuclear_highs = [], []
     perk_lows, perk_highs = [], []
 
-    for sample_start in file_start.values():
-        nuclear_sample = tifffile.imread(data_folder + "/" + sample_start + "_w0000.tif")
-        perk_sample = tifffile.imread(data_folder + "/" + sample_start + "_w0001.tif")
+    for sample_prefix in file_prefix.values():
+        nuclear_sample = tifffile.imread(data_folder + "/" + sample_prefix + "_w0000.tif")
+        perk_sample = tifffile.imread(data_folder + "/" + sample_prefix + "_w0001.tif")
 
         low_nuclear, high_nuclear = np.percentile(nuclear_sample, (2, 98))
         low_perk, high_perk = np.percentile(perk_sample, (2, 98))
@@ -690,17 +690,17 @@ def _(data_folder, file_start, np, tifffile):
 def _(mo):
     mo.md(r"""
     The dropdown (`mo.ui.dropdown`) is a widget from marimo. Its options are the names
-    in our dictionary: `file_start.keys()` gives the keys, and `list(...)` turns them
-    into a list. After you choose, `file_start[condition]` looks up the filename start
+    in our dictionary: `file_prefix.keys()` gives the keys, and `list(...)` turns them
+    into a list. After you choose, `file_prefix[condition]` looks up the filename prefix
     of that sample, and `+` glues the rest of the name to it.
     """)
     return
 
 
 @app.cell
-def _(file_start, mo):
+def _(file_prefix, mo):
     condition_dropdown = mo.ui.dropdown(
-        options=list(file_start.keys()),
+        options=list(file_prefix.keys()),
         value="0 min",
         label="sample",
     )
@@ -712,7 +712,7 @@ def _(file_start, mo):
 def _(
     condition_dropdown,
     data_folder,
-    file_start,
+    file_prefix,
     nuclear_high,
     nuclear_low,
     perk_high,
@@ -721,10 +721,10 @@ def _(
     tifffile,
 ):
     condition = condition_dropdown.value
-    start = data_folder + "/" + file_start[condition]
+    browse_prefix = data_folder + "/" + file_prefix[condition]
 
-    browse_nuclear = tifffile.imread(start + "_w0000.tif")
-    browse_perk = tifffile.imread(start + "_w0001.tif")
+    browse_nuclear = tifffile.imread(browse_prefix + "_w0000.tif")
+    browse_perk = tifffile.imread(browse_prefix + "_w0001.tif")
 
     # the same display limits for every sample (computed in the cell above)
     fig_browse, (ax_n, ax_p) = plt.subplots(1, 2, figsize=(13, 6))
@@ -784,20 +784,20 @@ def _(mo):
     - `mean_perk.append(...)` is a method of a list: it adds a value at the end.
     - `f"{minutes} min"` is an **f-string**: text that starts with `f`, where
       `{...}` is replaced by the value inside. For `minutes = 30` it gives `"30 min"`,
-      exactly a key of our dictionary `file_start`. In `{minutes:>4}` the `:>4` pads
+      exactly a key of our dictionary `file_prefix`. In `{minutes:>4}` the `:>4` pads
       the number to width 4, and in `{image.mean():.0f}` the `:.0f` shows no decimals.
     """)
     return
 
 
 @app.cell
-def _(data_folder, file_start, tifffile):
+def _(data_folder, file_prefix, tifffile):
     time_points = [0, 5, 10, 30, 60, 120, 240]  # minutes after stimulation
 
     mean_perk = []
     for minutes in time_points:
-        start_of_name = data_folder + "/" + file_start[f"{minutes} min"]
-        image = tifffile.imread(start_of_name + "_w0001.tif")
+        image_prefix = data_folder + "/" + file_prefix[f"{minutes} min"]
+        image = tifffile.imread(image_prefix + "_w0001.tif")
         mean_perk.append(image.mean())
         print(f"{minutes:>4} min: mean pERK = {image.mean():.0f}")
     return mean_perk, time_points
@@ -823,8 +823,8 @@ def _(mo):
 
 
 @app.cell
-def _(data_folder, file_start, tifffile):
-    meki_image = tifffile.imread(data_folder + "/" + file_start["MEKi"] + "_w0001.tif")
+def _(data_folder, file_prefix, tifffile):
+    meki_image = tifffile.imread(data_folder + "/" + file_prefix["MEKi"] + "_w0001.tif")
     mean_perk_meki = meki_image.mean()
     print(f"MEKi: mean pERK = {mean_perk_meki:.0f}")
     return (mean_perk_meki,)
