@@ -55,11 +55,13 @@ def _(mo):
 
 @app.cell
 def _(pd):
-    small_table = pd.DataFrame({
+    # a dictionary: the keys are the column names, the values are the lists of numbers
+    small_data = {
         "cell": [1, 2, 3],
         "nuclear_area": [452, 510, 388],
         "nuclear_perk": [700, 745, 1210],
-    })
+    }
+    small_table = pd.DataFrame(small_data)
     small_table
     return (small_table,)
 
@@ -84,10 +86,35 @@ def _(small_table):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Exercise 1.1:** in the cell with `small_table`, add a fourth cell: every list needs a
+    **Exercise 1.1:** in the dictionary `small_data`, add a fourth cell: every list needs a
     fourth number. What is the `shape` now? Then add a new column `"cytoplasmic_perk"` with
     four numbers of your own.
     """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### How many digits to show
+
+    Measurements have many decimals, which makes a table hard to read. With
+    `pd.set_option("display.precision", 2)` we tell pandas to show numbers with 2 decimals.
+    This changes only how tables are *shown*, not the numbers in them. In the same way,
+    `display.max_rows` is the largest number of rows that a table shows (marimo starts with 10).
+    Change a number in the cell below and run it, and then run the cells that show a table
+    again to see the effect.
+    """)
+    return
+
+
+@app.cell
+def _(pd):
+    # the number of decimals that tables show
+    pd.set_option("display.precision", 2)
+
+    # the largest number of rows that tables show
+    pd.set_option("display.max_rows", 10)
     return
 
 
@@ -98,7 +125,8 @@ def _(mo):
 
     Now the real data. We use the same images as in lecture 2. First the folders and the file
     names, in the dictionary `file_prefix` that holds the first part of the file name of every
-    sample. The label images that we saved in lecture 2 are in the folder `pERK_segmentation`.
+    sample. The label images that we saved in lecture 2 are in the folder `pERK_segmentation`
+    (if that folder does not exist yet, run lecture 2 first).
     """)
     return
 
@@ -110,7 +138,6 @@ def _(Path):
 
     # lecture 2 saved the label images of the nuclei and the rings here
     segmentation_folder = Path.home() / "cdb560-data" / "pERK_segmentation"
-    assert segmentation_folder.exists(), "The label images are missing: run lecture 2 first."
 
     # the first part of the file name of each sample (well and position), as in lecture 1
     file_prefix = {
@@ -139,11 +166,18 @@ def _(mo):
 @app.cell
 def _(data_folder, file_prefix, np, segmentation_folder, tifffile):
     example_prefix = file_prefix["10 min"]
-    example_perk_image = tifffile.imread(data_folder / f"{example_prefix}_w0001.tif")
-    example_nuclei = tifffile.imread(segmentation_folder / f"{example_prefix}_nuclei.tif")
-    example_rings = tifffile.imread(segmentation_folder / f"{example_prefix}_rings.tif")
 
-    print("number of nuclei:", len(np.unique(example_nuclei)) - 1)
+    perk_file = data_folder / f"{example_prefix}_w0001.tif"
+    nuclei_file = segmentation_folder / f"{example_prefix}_nuclei.tif"
+    rings_file = segmentation_folder / f"{example_prefix}_rings.tif"
+
+    example_perk_image = tifffile.imread(perk_file)
+    example_nuclei = tifffile.imread(nuclei_file)
+    example_rings = tifffile.imread(rings_file)
+
+    # the number of nuclei: the different label numbers, minus 1 for the background (0)
+    label_numbers = np.unique(example_nuclei)
+    print("number of nuclei:", len(label_numbers) - 1)
     return example_nuclei, example_perk_image, example_rings
 
 
@@ -155,22 +189,28 @@ def _(mo):
     dictionary with one list of numbers for every property we ask for. A dictionary of lists is
     exactly what `pd.DataFrame` turns into a table. We ask for the label number of the nucleus,
     its area, its centroid (position), its eccentricity (how elongated it is), and the mean pERK
-    inside it, measured on the pERK image.
+    inside it, measured on the pERK image. First we write the names of these properties in a
+    list, then we measure them, then we turn the result into a table.
     """)
     return
 
 
 @app.cell
 def _(example_nuclei, example_perk_image, pd, regionprops_table):
-    nuclear_table = pd.DataFrame(
-        regionprops_table(
-            example_nuclei,
-            intensity_image=example_perk_image,
-            properties=("label", "area", "centroid", "eccentricity", "intensity_mean"),
-        )
+    # the properties that we want to measure
+    nuclear_properties = ["label", "area", "centroid", "eccentricity", "intensity_mean"]
+
+    # measure them: the result is a dictionary with one list of numbers for every property
+    nuclear_measurements = regionprops_table(
+        example_nuclei,
+        intensity_image=example_perk_image,
+        properties=nuclear_properties,
     )
+
+    # turn the dictionary into a table
+    nuclear_table = pd.DataFrame(nuclear_measurements)
     nuclear_table
-    return (nuclear_table,)
+    return nuclear_properties, nuclear_table
 
 
 @app.cell(hide_code=True)
@@ -179,33 +219,32 @@ def _(mo):
     The centroid has two numbers, so it became two columns: `centroid-0` is the row (y) and
     `centroid-1` is the column (x). The column names are not very descriptive, and later we
     will add the measurements of the rings, so we give every column a clearer name with
-    `rename(columns={...})`, a dictionary of old name: new name:
+    `rename(columns=...)` with a dictionary of old name: new name:
     """)
     return
 
 
 @app.cell
 def _(nuclear_table):
-    nuclear_table_renamed = nuclear_table.rename(
-        columns={
-            "label": "cell",
-            "area": "nuclear_area",
-            "centroid-0": "y",
-            "centroid-1": "x",
-            "eccentricity": "nuclear_eccentricity",
-            "intensity_mean": "nuclear_perk",
-        }
-    )
+    # the old names and the new names
+    nuclear_names = {
+        "label": "cell",
+        "area": "nuclear_area",
+        "centroid-0": "y",
+        "centroid-1": "x",
+        "eccentricity": "nuclear_eccentricity",
+        "intensity_mean": "nuclear_perk",
+    }
+    nuclear_table_renamed = nuclear_table.rename(columns=nuclear_names)
     nuclear_table_renamed
-    return (nuclear_table_renamed,)
+    return nuclear_names, nuclear_table_renamed
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Exercise 2.1:** add one more property to the list `properties=(...)` in the cell that
-    makes `nuclear_table`, for example `"perimeter"` (the length of the outline), and run it
-    again. Which column appears? Do you have to change the cell with `rename`?
+    **Exercise 2.1:** add one more name to the list `nuclear_properties`, for example
+    `"perimeter"` (the length of the outline), and run the cell again. Which column appears? Do you have to change the cell with `rename`?
     """)
     return
 
@@ -230,17 +269,21 @@ def _(
     pd,
     regionprops_table,
 ):
-    ring_table = pd.DataFrame(
-        regionprops_table(
-            example_rings,
-            intensity_image=example_perk_image,
-            properties=("label", "area", "intensity_mean"),
-        )
-    ).rename(columns={"label": "cell", "area": "ring_area", "intensity_mean": "ring_perk"})
+    ring_properties = ["label", "area", "intensity_mean"]
+    ring_names = {"label": "cell", "area": "ring_area", "intensity_mean": "ring_perk"}
 
-    example_table = nuclear_table_renamed.merge(ring_table, on="cell")
+    ring_measurements = regionprops_table(
+        example_rings,
+        intensity_image=example_perk_image,
+        properties=ring_properties,
+    )
+    ring_table = pd.DataFrame(ring_measurements)
+    ring_table_renamed = ring_table.rename(columns=ring_names)
+
+    # join the two tables on the column "cell"
+    example_table = nuclear_table_renamed.merge(ring_table_renamed, on="cell")
     example_table
-    return
+    return ring_names, ring_properties
 
 
 @app.cell(hide_code=True)
@@ -253,7 +296,7 @@ def _(mo):
     sample we add a column `sample` with its name: assigning one value to a new column,
     `table["sample"] = "10 min"`, fills the whole column with it. We collect the tables in a
     list, and `pd.concat(list, ignore_index=True)` stacks them into one table and numbers the
-    rows 0, 1, 2, ... again.
+    rows 0, 1, 2, ... again. The properties and the new names are the ones from above.
     """)
     return
 
@@ -262,44 +305,46 @@ def _(mo):
 def _(
     data_folder,
     file_prefix,
+    nuclear_names,
+    nuclear_properties,
     pd,
     regionprops_table,
+    ring_names,
+    ring_properties,
     segmentation_folder,
     tifffile,
 ):
     sample_tables = []
 
     for sample_name, sample_prefix in file_prefix.items():
-        # the pERK image and the label images that we saved in lecture 2
-        sample_perk_image = tifffile.imread(data_folder / f"{sample_prefix}_w0001.tif")
-        sample_nuclei = tifffile.imread(segmentation_folder / f"{sample_prefix}_nuclei.tif")
-        sample_rings = tifffile.imread(segmentation_folder / f"{sample_prefix}_rings.tif")
+        # the pERK image and the two label images that we saved in lecture 2
+        sample_perk_file = data_folder / f"{sample_prefix}_w0001.tif"
+        sample_nuclei_file = segmentation_folder / f"{sample_prefix}_nuclei.tif"
+        sample_rings_file = segmentation_folder / f"{sample_prefix}_rings.tif"
 
-        # the measurements of the nuclei and of the rings, as above
-        sample_nuclear_table = pd.DataFrame(
-            regionprops_table(
-                sample_nuclei,
-                intensity_image=sample_perk_image,
-                properties=("label", "area", "centroid", "eccentricity", "intensity_mean"),
-            )
-        ).rename(
-            columns={
-                "label": "cell",
-                "area": "nuclear_area",
-                "centroid-0": "y",
-                "centroid-1": "x",
-                "eccentricity": "nuclear_eccentricity",
-                "intensity_mean": "nuclear_perk",
-            }
+        sample_perk_image = tifffile.imread(sample_perk_file)
+        sample_nuclei = tifffile.imread(sample_nuclei_file)
+        sample_rings = tifffile.imread(sample_rings_file)
+
+        # the table of the nuclei, as above
+        sample_nuclear_measurements = regionprops_table(
+            sample_nuclei,
+            intensity_image=sample_perk_image,
+            properties=nuclear_properties,
         )
-        sample_ring_table = pd.DataFrame(
-            regionprops_table(
-                sample_rings,
-                intensity_image=sample_perk_image,
-                properties=("label", "area", "intensity_mean"),
-            )
-        ).rename(columns={"label": "cell", "area": "ring_area", "intensity_mean": "ring_perk"})
+        sample_nuclear_table = pd.DataFrame(sample_nuclear_measurements)
+        sample_nuclear_table = sample_nuclear_table.rename(columns=nuclear_names)
 
+        # the table of the rings, as above
+        sample_ring_measurements = regionprops_table(
+            sample_rings,
+            intensity_image=sample_perk_image,
+            properties=ring_properties,
+        )
+        sample_ring_table = pd.DataFrame(sample_ring_measurements)
+        sample_ring_table = sample_ring_table.rename(columns=ring_names)
+
+        # one table for this sample, with a column with the name of the sample
         sample_table = sample_nuclear_table.merge(sample_ring_table, on="cell")
         sample_table["sample"] = sample_name
         sample_tables.append(sample_table)
@@ -361,7 +406,13 @@ def _(mo):
     Now all measurements are in one table, `all_cells`, with one row for every cell. Note that
     the cell numbers only identify a cell *within* its sample: every sample has a cell 5. A
     cell is identified by its sample and its number together.
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ### Looking at the table
 
     `all_cells.head()` shows the first rows (`all_cells.head(10)` the first ten), and
@@ -384,7 +435,13 @@ def _(mo):
     **Exercise 4.1:** how many cells are in the table, and how many properties does every
     cell have? What are the mean and the largest nuclear area? Read it from the table, not
     from the plots of lecture 2.
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ### Selecting columns
 
     A column is selected with its name in square brackets: `all_cells["nuclear_area"]`. It is a
@@ -411,8 +468,9 @@ def _(mo):
     To select rows, we first make a column of `True` and `False` values, a **mask**:
     `all_cells["nuclear_area"] > 600` is `True` for the cells with a nucleus larger than 600
     pixels. Putting a mask in square brackets keeps only the rows where it is `True`:
-    `all_cells[mask]`. Masks can be combined with `&` ("and") and `|` ("or"); every condition
-    needs its own parentheses.
+    `all_cells[mask]`. Masks can be combined with `&` ("and") and `|` ("or"). Below we give every mask a name
+    first; if you write the conditions directly inside the brackets, every condition needs
+    its own parentheses, as in `all_cells[(a > 1) & (b < 2)]`.
     """)
     return
 
@@ -434,7 +492,13 @@ def _(mo):
     **Exercise 4.2:** how many cells have a nuclear area above 600 pixels? In which sample are
     these cells found most often? (Hint: the column `all_cells["sample"]` has a method
     `value_counts()`, and a mask can be applied to a column as well as to the whole table.)
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ### Grouping: one number per sample
 
     `all_cells.groupby("sample")` splits the table into one group per sample. After a
@@ -446,8 +510,14 @@ def _(mo):
 
 @app.cell
 def _(all_cells):
-    print(all_cells.groupby("sample").size())
-    all_cells.groupby("sample")[["nuclear_perk", "ring_perk", "perk_ratio"]].mean()
+    # one group of rows for every sample
+    sample_groups = all_cells.groupby("sample")
+
+    print(sample_groups.size())
+
+    # the mean of three columns, for every sample
+    columns_to_average = ["nuclear_perk", "ring_perk", "perk_ratio"]
+    sample_groups[columns_to_average].mean()
     return
 
 
@@ -461,7 +531,13 @@ def _(mo):
     **Exercise 4.3:** calculate the *median* nuclear pERK of every sample instead of the mean.
     Are the numbers different? What does that tell you about the distribution of the pERK
     values within a sample?
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ### Plotting the table
 
     We plot the mean and the standard deviation of the pERK over time. The bars are the
@@ -474,18 +550,24 @@ def _(mo):
 
 @app.cell
 def _(all_cells, plt):
-    mean_perk = all_cells.groupby("minutes")[["nuclear_perk", "ring_perk"]].mean()
-    std_perk = all_cells.groupby("minutes")[["nuclear_perk", "ring_perk"]].std()
+    # one group of rows for every time point, then the mean and the standard deviation
+    time_groups = all_cells.groupby("minutes")
+    perk_columns = ["nuclear_perk", "ring_perk"]
+    mean_perk = time_groups[perk_columns].mean()
+    std_perk = time_groups[perk_columns].std()
+
+    # the numbers that we plot
+    minutes = mean_perk.index
+    nuclear_mean = mean_perk["nuclear_perk"]
+    nuclear_std = std_perk["nuclear_perk"]
+    ring_mean = mean_perk["ring_perk"]
+    ring_std = std_perk["ring_perk"]
 
     fig_time, ax_time = plt.subplots(figsize=(8, 6))
-    ax_time.errorbar(
-        mean_perk.index, mean_perk["nuclear_perk"], yerr=std_perk["nuclear_perk"],
-        marker="o", capsize=3, label="nuclear",
-    )
-    ax_time.errorbar(
-        mean_perk.index, mean_perk["ring_perk"], yerr=std_perk["ring_perk"],
-        marker="o", capsize=3, label="cytoplasmic ring",
-    )
+    # errorbar draws every mean as a point with bars (yerr) of the standard deviation;
+    # capsize is the width of the caps at the ends of the bars
+    ax_time.errorbar(minutes, nuclear_mean, yerr=nuclear_std, marker="o", capsize=3, label="nuclear")
+    ax_time.errorbar(minutes, ring_mean, yerr=ring_std, marker="o", capsize=3, label="cytoplasmic ring")
     ax_time.set_xlabel("time after stimulation (min)")
     ax_time.set_ylabel("mean pERK intensity per cell (camera counts)")
     ax_time.set_title("pERK over time, from the table of all cells")
@@ -505,7 +587,13 @@ def _(mo):
 
     **Exercise 4.5:** plot the mean `perk_ratio` over time. At which time points is there more
     pERK in the nucleus than in the ring, and at which time points less?
+    """)
+    return
 
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## 5. Saving and loading the table
 
     A table is saved as a **CSV** file (comma-separated values), a plain text file that every
@@ -525,15 +613,54 @@ def _(Path, all_cells, pd):
     print("saved in:", table_file)
     print("shape of the table that we loaded:", loaded_table.shape)
     loaded_table.head()
+    return (table_file,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Exercise 5.1:** look at the file itself in VS Code: choose *File > Open File...* and
+    paste the path that is printed above (`saved in: ...`). The file is not in the course
+    folder, so you will not find it in the Explorer on the left. What is in the first line?
+    How are the values of one row separated? And what stands at the end of the first rows, in
+    the column `minutes`, and why? (These are the MEKi cells, which have no time.)
+    """)
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    **Exercise 5.1:** open the file `pERK_cells.csv` in the folder `cdb560-data` with Excel (or
-    another spreadsheet program). Do you see the same columns? What happened to the missing
-    values of the MEKi cells?
+    ### Downloading the file to your own computer
+
+    On Great Lakes you only have VS Code, so you cannot open the CSV with Excel there. marimo
+    can send a file to your own computer: `mo.download(...)` makes a download button. The page
+    that you look at is in the browser on your own computer, so the file ends up in your
+    Downloads folder. `table_file.read_bytes()` reads the file as raw bytes, and `filename=` is
+    the name of the downloaded file.
+    """)
+    return
+
+
+@app.cell
+def _(mo, table_file):
+    # the content of the file, as raw bytes
+    csv_bytes = table_file.read_bytes()
+
+    mo.download(
+        csv_bytes,
+        filename="pERK_cells.csv",
+        mimetype="text/csv",
+        label="Download pERK_cells.csv",
+    )
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **Exercise 5.2 (optional):** click the button and open the downloaded file with Excel, or
+    another spreadsheet program, on your own computer. Do you see the same columns?
     """)
     return
 
